@@ -1,0 +1,282 @@
+/* App de campo: líderes registram inspeções, relatos e atividades. Funciona sem internet. */
+{
+const A = { init: LS.get('init'), user: LS.get('user'), meus: LS.get('meus'), locais: LS.get('locais', []), fila: [], view: 'home', draft: null, saved: null, sync: false, erroSync: '', pin: '', loginId: null, busca: '', deferred: null, lidos: LS.get('lidos', []) };
+const V = $('#v');
+const metasOrd = () => [...(A.init?.metas || [])].sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99));
+const fm = id => by(A.init?.formularios, id);
+const eu = () => by(A.init?.colaboradores, A.user?.id) || { id: A.user?.id, nome: A.user?.nome || '', funcaoId: '', alvos: {} };
+const nFun = id => by(A.init?.funcoes, id)?.nome || '';
+const mesAtual = () => hoje().slice(0, 7);
+const alvo = mid => alvoDe(eu(), mid, A.init?.metas);
+const cred = () => ({ colab: A.user.id, token: A.user.token });
+
+/* ---------- contagens (servidor + o que ainda não subiu) ---------- */
+function contagem(mes = mesAtual()) {
+  const c = { ...(mes === (A.meus?.mes || mesAtual()) ? A.meus?.contagem || {} : {}) }, ids = new Set(A.meus?.ids || []);
+  for (const r of A.locais) if (!ids.has(r.id) && r.data.startsWith(mes) && r.colab === A.user?.id) c[r.metaId] = (c[r.metaId] || 0) + 1;
+  return c;
+}
+function meusDesvios() {
+  const ids = new Set(A.meus?.ids || []), st = LS.get('stLocal', {});
+  const loc = A.locais.filter(r => !ids.has(r.id) && r.colab === A.user?.id).flatMap(r => r.achados.map(a => ({ id: a.id, data: r.data, formulario: r.formTitulo, setor: r.setor, item: a.texto, categoria: a.cat, gravidade: a.grav, acao: a.acao, responsavel: a.resp, prazo: a.prazo, status: 'Aberta', local: true })));
+  return [...loc, ...(A.meus?.desvios || [])].map(d => st[d.id] ? { ...d, status: st[d.id] } : d).filter(d => d.status !== 'Fechada');
+}
+function situacao() {
+  const s = A.meus?.situacao; if (!s) return { atrasos: [], vencidas: [] }; const c = contagem(), h = hoje();
+  return { atrasos: s.atrasos.map(a => ({ ...a, real: c[a.metaId] || 0 })).filter(a => a.real < a.esperado), vencidas: meusDesvios().filter(d => d.prazo && d.prazo < h) };
+}
+const naoLidos = () => (A.meus?.avisos || []).filter(a => !A.lidos.includes(a.id)).length;
+
+/* ---------- servidor e fila ---------- */
+async function carregarInit() { try { const r = await api('init'); delete r.ok; A.init = r; LS.set('init', r) } catch (e) { if (!A.init) throw e } }
+async function carregarMeus() { if (!A.user) return; try { const r = await api('meus', { ...cred(), mes: mesAtual() }); r.mes = mesAtual(); A.meus = r; LS.set('meus', r); const ids = new Set(r.ids); A.locais = A.locais.filter(x => !ids.has(x.id)); LS.set('locais', A.locais); const st = LS.get('stLocal', {}); for (const d of r.desvios) if (st[d.id] && st[d.id] === d.status) delete st[d.id]; LS.set('stLocal', st) } catch (e) { if (e.sessao) sair(true) } }
+async function enfileirar(acao, dados) { await IDB.add({ acao, dados, colab: A.user.id, token: A.user.token, quando: Date.now() }); A.fila = await IDB.all() }
+async function sincronizar() {
+  if (A.sync || !A.user || !servidorOk()) return; A.sync = true; A.erroSync = ''; pinta();
+  try {
+    const fila = (await IDB.all()).sort((a, b) => a.qid - b.qid);
+    for (const it of fila) {
+      try { await api(it.acao, { ...it.dados, colab: it.colab, token: it.token }, 60000); await IDB.del(it.qid) }
+      catch (e) { if (e.rede) break; if (e.sessao) { A.erroSync = 'Sessão expirada: entre de novo com o seu PIN para enviar.'; break } it.erro = e.message; await IDB.put(it); A.erroSync = e.message; break }
+    }
+    A.fila = await IDB.all(); await carregarMeus();
+  } finally { A.sync = false; pinta() }
+}
+addEventListener('online', sincronizar); setInterval(() => { if (navigator.onLine && A.fila.length) sincronizar() }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) sincronizar() });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); A.deferred = e });
+
+/* ---------- topo ---------- */
+function topo() {
+  const t = $('#topActs');
+  if (!A.user) { t.innerHTML = ''; $('#sub').textContent = 'Metas, inspeções e plano de ação'; return }
+  const n = naoLidos();
+  t.innerHTML = `<button class="ib" data-act="avisos" aria-label="Avisos">Avisos${n ? `<span class="bd">${n}</span>` : ''}</button><button class="ib" data-act="menu" aria-label="Menu">Menu</button>`;
+  $('#sub').textContent = eu().nome + (nFun(eu().funcaoId) ? ' · ' + nFun(eu().funcaoId) : '');
+}
+function barraStatus() {
+  const on = navigator.onLine, n = A.fila.length;
+  return `<div class="status"><span class="dot ${on ? '' : 'off'}"></span><span>${on ? 'Conectado' : 'Sem internet — os registros ficam guardados no celular'}</span>${n ? `<b style="margin-left:auto">${n} envio${n > 1 ? 's' : ''} pendente${n > 1 ? 's' : ''}</b>${on ? `<button class="btn s" data-act="sync">${A.sync ? 'Enviando…' : 'Enviar agora'}</button>` : ''}` : ''}</div>${A.erroSync ? `<div class="note bad"><div class="r"><span>Não foi possível enviar: ${esc(A.erroSync)}</span>${/PIN/.test(A.erroSync) ? '<button class="btn s" data-act="relogin">Entrar de novo</button>' : '<button class="btn s" data-act="descartar">Descartar o item com erro</button>'}</div></div>` : ''}`;
+}
+
+/* ---------- login ---------- */
+function vLogin() {
+  if (!A.init) return `<div class="form"><div class="pn"><h3>Primeiro acesso</h3><p>Conecte o celular à internet para baixar a lista de pessoas e os formulários. Depois o app funciona mesmo sem sinal.</p><button class="btn p" data-act="recarregar">Tentar de novo</button></div></div>`;
+  if (A.loginId) {
+    const c = by(A.init.colaboradores, A.loginId);
+    return `<div class="form" style="max-width:420px"><button class="btn s" data-act="voltarLogin">‹ Trocar nome</button><h2 style="font-size:32px;margin:14px 0 4px">${esc(c?.nome)}</h2><p style="color:var(--mut);margin:0">Digite o seu PIN de 4 números. Quem entrega o PIN é a coordenação de SSMA.</p>
+      <div class="pin">${[0, 1, 2, 3].map(i => `<i class="${i < A.pin.length ? 'f' : ''}"></i>`).join('')}</div>
+      <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map(k => k === '' ? '<span></span>' : `<button data-act="pin" data-v="${k}" aria-label="${k === '⌫' ? 'Apagar' : k}">${k}</button>`).join('')}</div></div>`;
+  }
+  const lista = [...A.init.colaboradores].sort((a, b) => a.nome.localeCompare(b.nome)).filter(c => !A.busca || c.nome.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').includes(A.busca));
+  return `<div class="form" style="max-width:520px"><h2 style="font-size:34px;margin-bottom:6px">Quem é você?</h2><p style="color:var(--mut);margin:0 0 12px">Toque no seu nome.</p>
+    <input id="busca" placeholder="Buscar nome" value="${esc(A.busca)}" style="margin-bottom:12px" autocomplete="off">
+    <div class="names">${lista.map(c => `<button data-act="escolher" data-v="${esc(c.id)}">${esc(c.nome)}<small>${esc(nFun(c.funcaoId))}</small></button>`).join('') || '<p class="empty">Nenhum nome encontrado.</p>'}</div></div>`;
+}
+async function digitarPin(k) {
+  if (k === '⌫') A.pin = A.pin.slice(0, -1); else if (A.pin.length < 4) A.pin += k;
+  pinta();
+  if (A.pin.length === 4) {
+    try { const r = await api('login', { colab: A.loginId, pin: A.pin }); A.user = { id: A.loginId, nome: r.nome, token: r.token }; LS.set('user', A.user); A.pin = ''; A.loginId = null; A.view = 'home'; pinta(); await guardarCredSW(cred()); await carregarMeus(); pinta(); sincronizar(); if (!LS.get('tourVisto')) tour(0) }
+    catch (e) { A.pin = ''; pinta(); toast(e.rede ? 'Sem internet: o primeiro acesso precisa de conexão.' : e.message) }
+  }
+}
+function sair(expirou) { A.user = null; LS.del('user'); LS.del('meus'); A.meus = null; A.view = 'home'; pinta(); if (expirou) toast('Entre de novo com o seu PIN.') }
+
+/* ---------- início ---------- */
+function vHome() {
+  const c = contagem(), M = metasOrd(), mine = M.filter(m => alvo(m.id) > 0), s = situacao(), d = meusDesvios(), mes = mesAtual();
+  const tot = mine.reduce((t, m) => ({ p: t.p + alvo(m.id), r: t.r + Math.min(alvo(m.id), c[m.id] || 0) }), { p: 0, r: 0 });
+  const late = new Set(s.atrasos.map(a => a.metaId));
+  return barraStatus() + (s.atrasos.length ? `<div class="note bad"><b>Atenção:</b> ${s.atrasos.length === 1 ? 'uma meta está' : s.atrasos.length + ' metas estão'} abaixo do esperado até hoje: ${s.atrasos.map(a => esc(a.meta) + ` (${a.real} de ${a.esperado})`).join('; ')}.</div>` : '')
+    + (s.vencidas.length ? `<div class="note bad"><div class="r"><span><b>${s.vencidas.length}</b> ${s.vencidas.length === 1 ? 'ação vencida' : 'ações vencidas'} no plano de ação.</span><button class="btn s" data-act="ir" data-v="acoes">Ver</button></div></div>` : '')
+    + `<div class="form"><button class="btn p big" data-act="novo">+ Novo registro</button>
+    <div class="bar1" style="margin:22px 0 10px"><h2>Minhas metas de ${MESES_L[+mes.slice(5) - 1]}</h2><span class="num" style="font-size:30px">${tot.p ? P(tot.r / tot.p) : '—'}</span></div>
+    ${mine.map(m => { const a = alvo(m.id), r = c[m.id] || 0; return `<button class="meta ${r >= a ? 'done' : late.has(m.id) ? 'late' : ''}" data-act="novo" data-v="${esc(m.id)}"><span>${esc(m.titulo)}</span><b>${r} de ${a}</b><span class="ht"><i class="${r >= a ? 'ok' : late.has(m.id) ? 'bad' : ''}" style="width:${Math.min(1, r / a) * 100}%"></i></span></button>` }).join('') || '<p class="empty">Você não tem metas cadastradas. Fale com a coordenação de SSMA.</p>'}
+    <div class="bar1" style="margin:22px 0 10px"><h2>Plano de ação</h2><button class="btn s" data-act="ir" data-v="acoes">Ver tudo (${d.length})</button></div>
+    ${d.slice(0, 3).map(cardDesvio).join('') || '<p class="empty">Nenhuma ação pendente dos seus registros.</p>'}</div>`;
+}
+function cardDesvio(d) {
+  const v = d.prazo && d.prazo < hoje();
+  return `<div class="card ${v ? 'venc' : ''}"><div class="t">${esc(d.item || 'Desvio')}</div><div><span class="chip ${esc(d.gravidade)}">${esc(d.gravidade || 'Média')}</span><span class="chip">${esc(d.categoria || '')}</span>${d.setor ? `<span class="chip">${esc(d.setor)}</span>` : ''}</div>
+  <div class="m">Ação: ${esc(d.acao || 'não definida')} · Resp.: ${esc(d.responsavel || '—')} · Prazo: <b style="color:${v ? 'var(--bad)' : 'inherit'}">${fData(d.prazo)}</b></div><div class="m">${esc(d.formulario || '')} · ${fData(d.data)}${d.local ? ' · aguardando envio' : ''}</div>
+  <label class="f" style="margin-top:8px">Situação<select data-act="st" data-v="${esc(d.id)}" ${d.local ? 'disabled' : ''}>${opts(STAT.map(s => [s, s]), d.status || 'Aberta')}</select></label></div>`;
+}
+function vAcoes() { const d = meusDesvios().sort((a, b) => (a.prazo || '9').localeCompare(b.prazo || '9')); return barraStatus() + `<div class="form"><button class="btn s" data-act="ir" data-v="home">‹ Início</button><h2 style="font-size:34px;margin:12px 0">Plano de ação (${d.length})</h2><p style="color:var(--mut);margin-top:0">Desvios dos seus registros que ainda não foram fechados. Ao corrigir, mude para “Fechada”.</p>${d.map(cardDesvio).join('') || '<p class="empty">Nada pendente.</p>'}</div>` }
+function vAvisos() {
+  const L = [...(A.meus?.avisos || [])].reverse(); A.lidos = [...new Set([...A.lidos, ...L.map(a => a.id)])].slice(-300); LS.set('lidos', A.lidos);
+  return `<div class="form"><button class="btn s" data-act="ir" data-v="home">‹ Início</button><h2 style="font-size:34px;margin:12px 0">Avisos</h2>${L.map(a => `<div class="card"><div class="t">${esc(a.titulo)}</div><div class="m">${fData(a.data)} ${String(a.data).slice(11, 16)}${a.tipo === 'alerta' ? ' · alerta automático' : ''}</div><p style="white-space:pre-line;margin:6px 0 0">${esc(a.texto)}</p></div>`).join('') || '<p class="empty">Nenhum aviso nos últimos 45 dias.</p>'}</div>`
+}
+
+/* ---------- registrar ---------- */
+function novoDraft(metaId = '') { return { colab: A.user.id, metaId, formId: '', data: hoje(), projeto: A.init?.projeto || '', setor: LS.get('ultSetor', ''), respSetor: '', extra: '', obs: '', respostas: {}, ach: {}, relato: { tipo: '', cat: '', grav: 'Média' }, tema: '', equipe: '', participantes: '', desvios: [], fotos: {}, assinatura: '' } }
+let _sv; function salvaDraft() { clearTimeout(_sv); _sv = setTimeout(() => IDB.set('draft', A.draft).catch(() => { }), 600) }
+function fotosHTML(key) {
+  const L = A.draft.fotos[key] || [];
+  return `<div class="fotos">${L.map((u, i) => `<div class="ph"><img src="${u}" alt="Foto ${i + 1}"><button data-act="rmFoto" data-k="${esc(key)}" data-i="${i}" aria-label="Remover foto">✕</button></div>`).join('')}</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><label class="btn s">Tirar foto<input type="file" accept="image/*" capture="environment" hidden data-foto="${esc(key)}"></label><label class="btn s">Da galeria<input type="file" accept="image/*" multiple hidden data-foto="${esc(key)}"></label></div>`;
+}
+function achFields(path, a, cats = true, desc = true) {
+  return `<div class="acf">${cats ? `<label class="f">Categoria de risco<select data-b="${path}|cat">${opts((A.init.cats || []).map(c => [c, c]), a.cat || '', 'Selecione')}</select></label>` : ''}
+  <div><div style="font-size:13px;color:var(--mut);font-weight:600;margin-bottom:4px">Gravidade</div><div class="seg">${GRAV.map(g => `<button type="button" data-act="grav" data-p="${path}" data-v="${g}" class="${(a.grav || 'Média') === g ? 'on ' + g : ''}">${g}</button>`).join('')}</div></div>
+  ${desc ? `<label class="f">O que foi encontrado<textarea data-b="${path}|desc" placeholder="Descreva o desvio">${esc(a.desc)}</textarea></label>` : ''}
+  <div class="fs" style="margin:0"><label class="f">Ação corretiva<input data-b="${path}|acao" value="${esc(a.acao)}"></label><label class="f">Responsável<input data-b="${path}|resp" value="${esc(a.resp)}"></label></div>
+  <label class="f" style="max-width:220px">Prazo<input type="date" data-b="${path}|prazo" value="${esc(a.prazo)}"></label>
+  <div><div style="font-size:13px;color:var(--mut);font-weight:600">Fotos (evidência)</div>${fotosHTML(path)}</div></div>`
+}
+function vReg() {
+  if (A.saved) { const s = A.saved; return `<div class="form"><div class="pn" style="border-left:6px solid var(--ok)"><h2 style="font-size:32px">Registro salvo</h2><p>${esc(s.form)} — ${fData(s.data)}. ${s.n ? `<b>${s.n} desvio${s.n > 1 ? 's' : ''}</b> no plano de ação.` : 'Nenhum desvio.'} ${s.f ? s.f + ' foto(s).' : ''}</p><p>${navigator.onLine ? 'Enviando para o servidor…' : '<b>Sem internet:</b> ele está guardado no celular e será enviado sozinho quando houver conexão.'}</p><p>Meta “${esc(s.meta)}”: <b>${s.r} de ${s.p}</b> no mês.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn p" data-act="novo">Novo registro</button><button class="btn" data-act="ir" data-v="home">Início</button></div></div></div>` }
+  const d = A.draft, M = metasOrd(), mine = M.filter(m => alvo(m.id) > 0), other = M.filter(m => !alvo(m.id));
+  const m = by(A.init.metas, d.metaId), fids = (m?.formIds || []).filter(fm);
+  if (m && fids.length === 1) d.formId = fids[0]; if (d.formId && !fids.includes(d.formId)) d.formId = '';
+  const f = fm(d.formId), cont = contagem(d.data.slice(0, 7));
+  let body = '';
+  if (f && f.tipo === 'checklist') {
+    let k = 0, g = null;
+    body = f.itens.map(it => { const v = d.respostas[it.id]; let h = ''; if (it.grupo !== g) { g = it.grupo; h = g ? `<div class="gh">${esc(g)}</div>` : '' } k++;
+      return h + `<div class="q ${v === 'NC' ? 'nc' : v === 'C' ? 'cc' : ''}" id="q-${esc(it.id)}"><p><span class="n">${k}</span><span>${esc(it.texto)}</span></p><div class="seg">${[['C', 'Atende'], ['NC', 'Não atende'], ['NA', 'N/A']].map(([x, l]) => `<button type="button" data-act="ans" data-i="${esc(it.id)}" data-v="${x}" class="${v === x ? 'on ' + x : ''}">${l}</button>`).join('')}</div>${v === 'NC' ? achFields('ach|' + it.id, d.ach[it.id] || {}, false) : ''}</div>` }).join('')
+      + `<button class="btn" data-act="allC" style="margin:6px 0 14px">Marcar os itens sem resposta como Atende</button>`;
+  } else if (f && f.tipo === 'relato') {
+    const R = d.relato, prob = (f.problemas || []).includes(R.tipo);
+    body = `<div class="gh">${esc(f.titulo)}</div><div class="q"><div style="font-size:13px;color:var(--mut);font-weight:600;margin-bottom:6px">Tipo</div><div class="seg">${(f.tipos || []).map(t => `<button type="button" data-act="rtipo" data-v="${esc(t)}" class="${R.tipo === t ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>
+      <div class="fs" style="margin-top:12px"><label class="f">Local<input data-b="rel|local" value="${esc(R.local)}"></label><label class="f">Equipamento<input data-b="rel|equip" value="${esc(R.equip)}"></label></div>
+      <label class="f">Descrição${prob ? ' do problema' : ''}<textarea data-b="rel|desc">${esc(R.desc)}</textarea></label>
+      ${prob ? `<label class="f" style="margin-top:10px">Causa do problema<textarea data-b="rel|causa">${esc(R.causa)}</textarea></label>${achFields('rel', R, true, false)}` : `<div style="margin-top:10px"><div style="font-size:13px;color:var(--mut);font-weight:600">Fotos</div>${fotosHTML('rel')}</div>`}</div>`;
+  } else if (f) {
+    body = `<div class="gh">${esc(f.titulo)}</div><div class="q"><div class="fs"><label class="f">Tema / pauta<input data-b="f|tema" value="${esc(d.tema)}"></label><label class="f">Equipe<input data-b="f|equipe" value="${esc(d.equipe)}"></label></div><label class="f" style="max-width:220px">Nº de participantes<input type="number" min="0" inputmode="numeric" data-b="f|participantes" value="${esc(d.participantes)}"></label></div>
+      <div class="gh">Desvios observados</div>${d.desvios.map((x, i) => `<div class="q nc"><div style="display:flex;justify-content:space-between;align-items:center"><b>Desvio ${i + 1}</b><button class="btn s d" data-act="rmDv" data-i="${i}">Remover</button></div>${achFields('dv|' + i, x)}</div>`).join('') || '<p style="color:var(--mut);margin:4px 0 10px">Nenhum desvio adicionado.</p>'}<button class="btn" data-act="addDv" style="margin-bottom:14px">Adicionar desvio</button>`;
+  }
+  const ans = f?.tipo === 'checklist' ? Object.keys(d.respostas).length : 0, nNC = f?.tipo === 'checklist' ? Object.values(d.respostas).filter(v => v === 'NC').length : 0;
+  return barraStatus() + `<div class="form"><button class="btn s" data-act="sairReg">‹ Início</button><h2 style="font-size:34px;margin:12px 0">Novo registro</h2>
+  <div class="fs"><label class="f">Meta / atividade<select id="dMeta"><option value="">Selecione</option>${mine.length ? `<optgroup label="Minhas metas">${mine.map(x => `<option value="${esc(x.id)}"${x.id === d.metaId ? ' selected' : ''}>${esc(x.titulo)} (${cont[x.id] || 0} de ${alvo(x.id)})</option>`).join('')}</optgroup>` : ''}${other.length ? `<optgroup label="Outras">${other.map(x => `<option value="${esc(x.id)}"${x.id === d.metaId ? ' selected' : ''}>${esc(x.titulo)}</option>`).join('')}</optgroup>` : ''}</select></label>
+   <label class="f">Formulário<select id="dForm" ${fids.length > 1 ? '' : 'disabled'}>${opts(fids.map(i => [i, fm(i).titulo + (fm(i).codigo ? ' · ' + fm(i).codigo : '')]), d.formId, fids.length ? 'Selecione' : '—')}</select></label>
+   <label class="f">Data<input type="date" id="dData" value="${esc(d.data)}" max="${hoje()}"></label>
+   <label class="f">Projeto<input data-b="f|projeto" value="${esc(d.projeto)}"></label>
+   <label class="f">Frente de serviço / setor<input data-b="f|setor" value="${esc(d.setor)}" list="setores"></label>
+   <label class="f">Responsável pela frente / setor<input data-b="f|respSetor" value="${esc(d.respSetor)}"></label>
+   ${f?.campoExtra ? `<label class="f">${esc(f.campoExtra)}<input data-b="f|extra" value="${esc(d.extra)}"></label>` : ''}</div>
+  <datalist id="setores">${(LS.get('setores', [])).map(s => `<option value="${esc(s)}">`).join('')}</datalist>
+  ${f?.nota ? `<div class="note">${esc(f.nota)}</div>` : ''}${body}
+  ${f ? `<label class="f">Observações<textarea data-b="f|obs">${esc(d.obs)}</textarea></label>
+   ${f.tipo === 'checklist' ? `<div style="margin-top:12px"><div style="font-size:13px;color:var(--mut);font-weight:600">Fotos gerais (opcional)</div>${fotosHTML('geral')}</div>` : ''}
+   <div class="gh">Assinatura do responsável pela inspeção</div><canvas class="sig" id="sig" aria-label="Área para assinar com o dedo"></canvas><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span style="font-size:13px;color:var(--mut)">${d.assinatura ? 'Assinado.' : 'Assine com o dedo (opcional).'}</span><button class="btn s" data-act="limpaSig">Limpar</button></div>`
+      : '<p class="empty" style="margin-top:12px">Escolha a meta e o formulário para abrir os itens.</p>'}</div>
+  ${f ? `<div class="foot"><div class="pg">${f.tipo === 'checklist' ? `<b>${ans} de ${f.itens.length}</b> respondidos · <b style="color:var(--bad)">${nNC}</b> não atende` : esc(f.titulo)}</div><button class="btn p" data-act="salvar">Salvar</button></div>` : ''}`;
+}
+function montaSig() { const c = $('#sig'); if (!c) return; const p = padAssinatura(c, v => { A.draft.assinatura = v; salvaDraft() }); A._sig = p; if (A.draft.assinatura) { const i = new Image(); i.onload = () => { const r = c.getBoundingClientRect(); c.getContext('2d').drawImage(i, 0, 0, r.width, r.height) }; i.src = A.draft.assinatura } }
+function bindDraft(path, val) { const d = A.draft, p = path.split('|'); if (p[0] === 'f') d[p[1]] = val; else if (p[0] === 'rel') d.relato[p[1]] = val; else if (p[0] === 'ach') (d.ach[p[1]] = d.ach[p[1]] || {})[p[2]] = val; else if (p[0] === 'dv') d.desvios[+p[1]][p[2]] = val; salvaDraft() }
+function getAch(path) { const d = A.draft, p = path.split('|'); if (p[0] === 'rel') return d.relato; if (p[0] === 'ach') return d.ach[p[1]] = d.ach[p[1]] || {}; return d.desvios[+p[1]] }
+async function salvar() {
+  const d = A.draft, m = by(A.init.metas, d.metaId), f = fm(d.formId);
+  if (!m || !f || !d.data) { toast('Escolha a meta, o formulário e a data.'); return }
+  if (!d.setor.trim()) { toast('Informe a frente de serviço / setor.'); return }
+  const mk = (o, extra) => ({ id: uid('a'), texto: '', grupo: '', cat: 'Outros', grav: o.grav || 'Média', desc: o.desc || '', acao: o.acao || '', resp: o.resp || '', prazo: o.prazo || '', status: 'Aberta', ...extra });
+  let ach = []; const fotoDe = {};
+  const r = { id: uid('r'), metaId: m.id, formId: f.id, formTitulo: f.titulo, tipo: f.tipo, data: d.data, projeto: d.projeto.trim(), setor: d.setor.trim(), respSetor: d.respSetor.trim(), extra: d.extra.trim(), obs: d.obs.trim(), criado: Date.now() };
+  if (f.tipo === 'checklist') {
+    const miss = f.itens.filter(i => !d.respostas[i.id]).length;
+    if (miss && !await ask(`${miss} ${miss === 1 ? 'item está' : 'itens estão'} sem resposta. Salvar assim mesmo?`, 'Salvar')) return;
+    r.respostas = { ...d.respostas };
+    ach = f.itens.filter(i => d.respostas[i.id] === 'NC').map(i => { const a = mk(d.ach[i.id] || {}, { itemId: i.id, texto: i.texto, grupo: i.grupo || '', cat: i.cat || f.cat || 'Outros' }); fotoDe['ach|' + i.id] = a.id; return a });
+  } else if (f.tipo === 'relato') {
+    const R = d.relato; if (!R.tipo) { toast('Escolha o tipo do relato.'); return }
+    r.relato = { tipo: R.tipo, local: R.local || '', equip: R.equip || '', desc: R.desc || '', causa: R.causa || '' };
+    if ((f.problemas || []).includes(R.tipo)) { const a = mk(R, { texto: (R.desc || R.tipo).trim().slice(0, 140), grupo: R.tipo, cat: R.cat || 'Outros' }); fotoDe.rel = a.id; ach = [a] }
+  } else {
+    r.tema = d.tema; r.equipe = d.equipe; r.participantes = +d.participantes || 0;
+    d.desvios.forEach((x, i) => { if ((x.desc || '').trim()) { const a = mk(x, { texto: x.desc.trim().slice(0, 140), grupo: 'Desvio livre', cat: x.cat || 'Outros' }); fotoDe['dv|' + i] = a.id; ach.push(a) } });
+  }
+  r.achados = ach; if (d.assinatura) r.assinatura = d.assinatura;
+  await enfileirar('enviar', { registro: r });
+  let idx = 0; for (const [k, L] of Object.entries(d.fotos)) for (const u of L) { idx++; await enfileirar('foto', { registroId: r.id, desvioId: fotoDe[k] || '', idx, base64: u.split(',')[1] }) }
+  A.locais.push({ id: r.id, colab: A.user.id, metaId: m.id, data: r.data, formTitulo: f.titulo, setor: r.setor, achados: ach }); LS.set('locais', A.locais);
+  LS.set('ultSetor', r.setor); LS.set('setores', [...new Set([r.setor, ...LS.get('setores', [])])].slice(0, 30));
+  A.saved = { form: f.titulo, data: r.data, n: ach.length, f: idx, meta: m.titulo, r: contagem(r.data.slice(0, 7))[m.id] || 0, p: alvo(m.id) };
+  A.draft = null; IDB.set('draft', null).catch(() => { }); pinta(); scrollTo(0, 0); sincronizar();
+}
+
+/* ---------- ajuda / instalar / notificações ---------- */
+const PASSOS = [
+  ['Bem-vindo', 'Este app registra as atividades de SSMA da sua matriz de comprometimento: inspeções, DDS, Fale Fácil, caminhadas e reuniões. A coordenação acompanha tudo em tempo real.'],
+  ['Suas metas', 'Na tela inicial aparecem as metas do mês com quanto você já fez. Toque numa meta para registrar. Vermelho é atraso em relação ao esperado até hoje.'],
+  ['Preenchendo', 'Em cada item marque Atende, Não atende ou N/A. Ao marcar “Não atende”, informe a gravidade, a ação, o responsável e o prazo, e tire uma foto como evidência. A foto recebe data e hora.'],
+  ['Sem internet', 'Pode preencher no campo sem sinal. Ao salvar, o registro fica guardado no celular e é enviado sozinho quando a internet voltar. Não apague os dados do navegador com envios pendentes.'],
+  ['Plano de ação', 'Os desvios encontrados viram ações. Acompanhe em “Plano de ação” e mude para “Fechada” quando forem corrigidos.'],
+  ['Avisos', 'Ative as notificações para receber os alertas de metas atrasadas e as mensagens da coordenação. No iPhone, instale o app na tela de início antes.', true]
+];
+function tour(i) {
+  $('.tour')?.remove(); if (i >= PASSOS.length) { LS.set('tourVisto', true); return }
+  const [t, x, extra] = PASSOS[i], o = document.createElement('div'); o.className = 'tour';
+  o.innerHTML = `<div class="md" role="dialog" aria-modal="true"><p style="color:var(--mut);margin:0">Passo ${i + 1} de ${PASSOS.length}</p><h3 style="padding:0;margin:4px 0 8px"></h3><p class="tx" style="margin:0"></p>
+   ${extra ? `<div style="display:grid;gap:8px;margin-top:14px"><button class="btn p" data-t="notif">Ativar notificações</button><button class="btn" data-t="inst">Instalar no celular</button></div>` : ''}
+   <div class="dots">${PASSOS.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div><div style="display:flex;gap:10px;justify-content:space-between"><button class="btn" data-t="fim">Pular</button><button class="btn p" data-t="prox">${i === PASSOS.length - 1 ? 'Começar' : 'Próximo'}</button></div></div>`;
+  $('h3', o).textContent = t; $('.tx', o).textContent = x; document.body.append(o);
+  o.onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; const a = b.dataset.t; if (a === 'prox') tour(i + 1); else if (a === 'fim') { o.remove(); LS.set('tourVisto', true) } else if (a === 'notif') notif(); else if (a === 'inst') instalar() };
+}
+async function notif() { try { await ativarNotificacoes(A.init?.vapid, cred()); toast('Notificações ativadas.') } catch (e) { toast(e.message, 6000) } }
+async function instalar() {
+  if (A.deferred) { A.deferred.prompt(); await A.deferred.userChoice; A.deferred = null; return }
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  modal('Instalar no celular', ios ? '<ol><li>Abra este link no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b> (quadrado com seta para cima).</li><li>Toque em <b>Adicionar à Tela de Início</b> e depois em <b>Adicionar</b>.</li></ol><p>O ícone do app aparece na tela do iPhone e abre mesmo sem internet.</p>'
+    : '<ol><li>No Chrome, toque nos <b>três pontinhos</b> no canto de cima.</li><li>Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</li></ol><p>Se o app já estiver instalado, a opção não aparece.</p>');
+}
+function menu() {
+  modal('Menu', `<div style="display:grid;gap:8px"><button class="btn" data-m="ajuda">Ajuda: como usar</button><button class="btn" data-m="notif">Ativar notificações</button><button class="btn" data-m="inst">Instalar no celular</button><button class="btn" data-m="sync">Atualizar dados</button><button class="btn d" data-m="sair">Trocar de usuário</button></div><p style="font-size:13px;color:var(--mut);margin-bottom:0">Envios pendentes: ${A.fila.length}. Esqueceu o PIN? Fale com a coordenação de SSMA.</p>`, b => {
+    b.onclick = async e => { const x = e.target.closest('[data-m]'); if (!x) return; const a = x.dataset.m; closeM(); if (a === 'ajuda') tour(0); if (a === 'notif') notif(); if (a === 'inst') instalar(); if (a === 'sync') { await carregarInit(); await sincronizar(); toast('Dados atualizados.') } if (a === 'sair') { if (A.fila.length && !await ask('Há envios pendentes deste usuário. Eles serão enviados com o login dele. Trocar mesmo assim?', 'Trocar')) return; sair() } }
+  })
+}
+
+/* ---------- desenho e eventos ---------- */
+function pinta() {
+  topo();
+  if (!A.user) { V.innerHTML = vLogin(); $('#busca')?.addEventListener('input', e => { A.busca = e.target.value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''); const p = e.target.selectionStart; pinta(); const b = $('#busca'); b.focus(); b.setSelectionRange(p, p) }); return }
+  V.innerHTML = A.view === 'reg' ? vReg() : A.view === 'acoes' ? vAcoes() : A.view === 'avisos' ? vAvisos() : vHome();
+  if (A.view === 'reg') montaSig();
+}
+function repinta() { const y = scrollY; pinta(); scrollTo(0, y) }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || b.closest('.ov,.tour')) return; const a = b.dataset.act, v = b.dataset.v, d = A.draft;
+  if (a === 'escolher') { A.loginId = v; A.pin = ''; pinta() }
+  else if (a === 'voltarLogin') { A.loginId = null; pinta() }
+  else if (a === 'pin') digitarPin(v);
+  else if (a === 'recarregar') { try { await carregarInit(); pinta() } catch (er) { toast(er.message) } }
+  else if (a === 'menu') menu();
+  else if (a === 'avisos') { A.view = 'avisos'; pinta(); scrollTo(0, 0) }
+  else if (a === 'ir') { A.view = v; A.saved = null; pinta(); scrollTo(0, 0) }
+  else if (a === 'sync') sincronizar();
+  else if (a === 'relogin') { const id = A.user.id; sair(); A.loginId = id; pinta() }
+  else if (a === 'descartar') { const L = (await IDB.all()).sort((x, y) => x.qid - y.qid), it = L.find(x => x.erro); if (it && await ask(`Descartar o envio com erro (${it.acao === 'foto' ? 'uma foto' : 'um registro'})?\nErro: ${it.erro}`, 'Descartar')) { await IDB.del(it.qid); A.fila = await IDB.all(); A.erroSync = ''; sincronizar() } }
+  else if (a === 'novo') { A.saved = null; const salvo = await IDB.get('draft').catch(() => null); if (salvo && salvo.colab === A.user.id && !v && (salvo.metaId) && await ask('Há um registro não terminado. Continuar de onde parou?', 'Continuar')) A.draft = salvo; else A.draft = novoDraft(v || ''); A.view = 'reg'; pinta(); scrollTo(0, 0) }
+  else if (a === 'sairReg') { A.view = 'home'; pinta(); if (A.draft?.metaId) toast('O preenchimento ficou guardado. Toque em “Novo registro” para continuar.') }
+  else if (a === 'ans') { d.respostas[b.dataset.i] = v; salvaDraft(); repinta() }
+  else if (a === 'allC') { fm(d.formId).itens.forEach(i => { if (!d.respostas[i.id]) d.respostas[i.id] = 'C' }); salvaDraft(); repinta() }
+  else if (a === 'grav') { getAch(b.dataset.p).grav = v; salvaDraft(); $$(`[data-act=grav][data-p="${b.dataset.p}"]`).forEach(x => x.className = x.dataset.v === v ? 'on ' + v : '') }
+  else if (a === 'rtipo') { d.relato.tipo = v; salvaDraft(); repinta() }
+  else if (a === 'addDv') { d.desvios.push({ cat: '', grav: 'Média', desc: '', acao: '', resp: '', prazo: '' }); salvaDraft(); repinta() }
+  else if (a === 'rmDv') { const i = +b.dataset.i; d.desvios.splice(i, 1); const F = {}; for (const [k, L] of Object.entries(d.fotos)) { const m = k.match(/^dv\|(\d+)$/); if (!m) F[k] = L; else if (+m[1] < i) F[k] = L; else if (+m[1] > i) F['dv|' + (m[1] - 1)] = L } d.fotos = F; salvaDraft(); repinta() }
+  else if (a === 'rmFoto') { d.fotos[b.dataset.k].splice(+b.dataset.i, 1); salvaDraft(); repinta() }
+  else if (a === 'limpaSig') { A._sig?.limpar(); repinta() }
+  else if (a === 'salvar') { b.disabled = true; try { await salvar() } finally { b.disabled = false } }
+});
+document.addEventListener('change', async e => {
+  const t = e.target; if (t.closest('.ov')) return;
+  if (t.id === 'dMeta') { Object.assign(A.draft, { metaId: t.value, formId: '', respostas: {}, ach: {}, fotos: {}, desvios: [] }); salvaDraft(); pinta() }
+  else if (t.id === 'dForm') { Object.assign(A.draft, { formId: t.value, respostas: {}, ach: {}, fotos: {} }); salvaDraft(); pinta() }
+  else if (t.id === 'dData') { A.draft.data = t.value || hoje(); salvaDraft(); repinta() }
+  else if (t.dataset.act === 'st') { const st = LS.get('stLocal', {}); st[t.dataset.v] = t.value; LS.set('stLocal', st); await enfileirar('status', { desvioId: t.dataset.v, status: t.value }); toast('Situação atualizada.'); pinta(); sincronizar() }
+  else if (t.dataset.foto) { const k = t.dataset.foto, L = A.draft.fotos[k] = A.draft.fotos[k] || []; for (const f of t.files) { try { L.push(await prepararFoto(f)) } catch (er) { toast('Não foi possível ler a foto.') } } salvaDraft(); repinta() }
+  else if (t.dataset.b) bindDraft(t.dataset.b, t.value);
+});
+document.addEventListener('input', e => { const t = e.target; if (t.dataset.b && t.type !== 'date' && !t.closest('.ov')) bindDraft(t.dataset.b, t.value) });
+
+/* ---------- início ---------- */
+(async () => {
+  registrarSW();
+  try { A.fila = await IDB.all() } catch (e) { }
+  pinta();
+  if (!servidorOk()) { V.innerHTML = '<div class="form"><div class="note bad">O endereço do servidor ainda não foi configurado no arquivo config.js.</div></div>'; return }
+  if (navigator.onLine) { try { await carregarInit() } catch (e) { } }
+  pinta();
+  if (A.user) { await carregarMeus(); pinta(); sincronizar() }
+})();
+}
