@@ -61,6 +61,7 @@ function barraStatus() {
 
 /* ---------- login ---------- */
 function vLogin() {
+  if (!A.init && A.carregando) return '<p class="empty">Carregando a lista de pessoas…<br><small>No primeiro acesso do dia pode levar alguns segundos.</small></p>';
   if (!A.init) return `<div class="form"><div class="pn"><h3>Primeiro acesso</h3><p>Conecte o celular à internet para baixar a lista de pessoas e os formulários. Depois o app funciona mesmo sem sinal.</p><button class="btn p" data-act="recarregar">Tentar de novo</button></div></div>`;
   if (A.loginId) {
     const c = by(A.init.colaboradores, A.loginId);
@@ -239,7 +240,7 @@ document.addEventListener('click', async e => {
   if (a === 'escolher') { A.loginId = v; A.pin = ''; pinta() }
   else if (a === 'voltarLogin') { A.loginId = null; pinta() }
   else if (a === 'pin') digitarPin(v);
-  else if (a === 'recarregar') { try { await carregarInit(); pinta() } catch (er) { toast(er.message) } }
+  else if (a === 'recarregar') { A.carregando = true; pinta(); try { await carregarInit() } catch (er) { toast(er.message) } A.carregando = false; pinta() }
   else if (a === 'menu') menu();
   else if (a === 'avisos') { A.view = 'avisos'; pinta(); scrollTo(0, 0) }
   else if (a === 'ir') { A.view = v; A.saved = null; pinta(); scrollTo(0, 0) }
@@ -275,7 +276,7 @@ document.addEventListener('input', e => { const t = e.target; if (t.dataset.b &&
   try { A.fila = await IDB.all() } catch (e) { }
   pinta();
   if (!servidorOk()) { V.innerHTML = '<div class="form"><div class="note bad">O endereço do servidor ainda não foi configurado no arquivo config.js.</div></div>'; return }
-  if (navigator.onLine) { try { await carregarInit() } catch (e) { } }
+  if (navigator.onLine) { A.carregando = true; pinta(); try { await carregarInit() } catch (e) { } A.carregando = false }
   pinta();
   if (A.user) { await carregarMeus(); pinta(); sincronizar() }
 })();
