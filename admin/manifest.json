@@ -1,0 +1,26 @@
+{
+  "name": "SSMA Administração",
+  "short_name": "SSMA Admin",
+  "description": "Administração das metas de SSMA",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1a2026",
+  "theme_color": "#1a2026",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "icone-adm-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icone-adm-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "id": "./"
+}
