@@ -12,7 +12,7 @@ const fMes = m => MESES[+m.slice(5, 7) - 1] + '/' + m.slice(2, 4);
 const fData = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(2, 4) : '—';
 const P = x => Math.round(x * 100) + '%';
 const cls = x => x >= 1 ? 'ok' : x >= .7 ? 'warn' : 'bad';
-const back = (m, n) => { let y = +m.slice(0, 4), o = +m.slice(5, 7) - n; while (o < 1) { o += 12; y-- } return y + '-' + pad(o) };
+const back = (m, n) => { let y = +m.slice(0, 4), o = +m.slice(5, 7) - n; while (o < 1) { o += 12; y-- } while (o > 12) { o -= 12; y++ } return y + '-' + pad(o) };
 const GRAV = ['Alta', 'Média', 'Baixa'], STAT = ['Aberta', 'Em tratamento', 'Fechada'];
 const LS = {
   get(k, d = null) { try { const v = localStorage.getItem('ssma.' + k); return v === null ? d : JSON.parse(v) } catch (e) { return d } },
@@ -116,4 +116,4 @@ async function ativarNotificacoes(vapid, dados) {
   return true;
 }
 async function guardarCredSW(dados) { try { const c = await caches.open('ssma-cred'); await c.put('/cred', new Response(JSON.stringify({ api: CONFIG.API_URL, ...dados }))) } catch (e) { } }
-function registrarSW() { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { }) }
+function registrarSW() { if ('serviceWorker' in navigator) navigator.serviceWorker.register(window.SW_PATH || 'sw.js').catch(() => { }) }

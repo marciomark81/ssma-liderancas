@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1a2026">
 <title>SSMA Lideranças</title>
-<script>document.write('<link rel="manifest" href="'+((location.hash==='#admin'||/app=admin/.test(location.search))?'manifest-admin.json':'manifest.json')+'">')</script>
+<link rel="manifest" href="manifest.json">
 <link rel="icon" href="icone-192.png">
 <link rel="apple-touch-icon" href="icone-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SSMA">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
@@ -139,9 +140,9 @@ textarea{min-height:72px;resize:vertical}
 <script src="config.js"></script>
 <script src="comum.js"></script>
 <script>
-if(location.hash==='#admin'||/app=admin/.test(location.search)){['jszip.min.js','pdf-lib.min.js','pdf.js','admin.js'].reduce((p,src)=>p.then(()=>new Promise((ok,er)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=er;document.body.append(s)})),Promise.resolve()).catch(()=>{document.getElementById('v').innerHTML='<p class="empty">Não foi possível carregar a administração. Verifique a internet.</p>'})}
+if(location.hash==='#admin'||/app=admin/.test(location.search)){location.replace('admin/')}
 else{const s=document.createElement('script');s.src='app.js';document.body.append(s)}
-addEventListener('hashchange',e=>{if((location.hash==='#admin')!==(new URL(e.oldURL).hash==='#admin')&&!/app=admin/.test(location.search))location.reload()});
+addEventListener('hashchange',()=>{if(location.hash==='#admin')location.replace('admin/')});
 </script>
 </body>
 </html>

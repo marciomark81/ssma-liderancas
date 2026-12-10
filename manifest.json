@@ -2,7 +2,7 @@
   "name": "SSMA Lideranças",
   "short_name": "SSMA",
   "description": "Metas, inspeções e plano de ação de SSMA",
-  "start_url": "./?app=lider",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#1a2026",
@@ -22,5 +22,5 @@
       "purpose": "any maskable"
     }
   ],
-  "id": "./?app=lider"
+  "id": "./"
 }

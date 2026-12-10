@@ -69,6 +69,14 @@ function drawTrend(){const f=$('#trend');if(!f)return;const s=$('svg',f),d=JSON.
   d.forEach((p,i)=>{g+=`<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="5" fill="var(--${cls(p.v)})"/><text x="${pts[i][0]}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${fMes(p.m)}</text>`;if(p.r||p.v)g+=`<text x="${pts[i][0]}" y="${pts[i][1]-10}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">${P(p.v)}</text>`});s.innerHTML=g};
   draw();new ResizeObserver(draw).observe(f)}
 
+/* ---------- fale fácil por mês ---------- */
+const COR_TIPO={'Condição insegura':'#e8702a','Ato inseguro':'#c2301c','Risco ambiental':'#d94fa0','Reclamação':'#6a1b9a','Sugestão':'#7e57c2','Elogio':'#1d2e8f','Boa prática':'#1b7d45','Ação corretiva':'#2a8c9a'};
+function faleMes(){const R=S.regs.filter(r=>r.tipo==='relato'&&r.relato&&(!S.fFun||r.funcaoId===S.fFun)&&(r.data||'')<=S.mes+'-31');
+  const tipos=[...new Set(R.map(r=>r.relato.tipo))].sort((a,b)=>Object.keys(COR_TIPO).indexOf(a)-Object.keys(COR_TIPO).indexOf(b));if(!tipos.length)return '<p class="empty">Nenhum relato registrado.</p>';
+  const prim=R.map(r=>r.data.slice(0,7)).sort()[0];let ini=back(S.mes,11);if(prim>ini)ini=prim;const meses=[];for(let m=ini;m<=S.mes;m=back(m,-1))meses.push(m);
+  const cnt={};for(const r of R){const k=(r.data||'').slice(0,7)+'|'+r.relato.tipo;cnt[k]=(cnt[k]||0)+1}const mx=Math.max(1,...Object.values(cnt));
+  return `<div class="scroll"><div style="display:flex;gap:10px;align-items:flex-end;height:240px;min-width:${meses.length*tipos.length*9}px;padding-top:14px">${meses.map(m=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end;min-width:0"><div style="display:flex;gap:3px;align-items:flex-end;height:200px;width:100%;justify-content:center">${tipos.map(t=>{const v=cnt[m+'|'+t]||0;return `<div title="${esc(t)}: ${v}" style="flex:1;max-width:26px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%"><span style="font-size:11px;color:var(--mut)">${v||''}</span><i style="display:block;width:100%;height:${v/mx*170}px;background:${COR_TIPO[t]||'#2b3640'};border-radius:2px 2px 0 0"></i></div>`}).join('')}</div><span style="font-size:12px;color:var(--mut);margin-top:4px">${fMes(m)}</span></div>`).join('')}</div></div><div class="lg">${tipos.map(t=>`<span><i style="background:${COR_TIPO[t]||'#2b3640'}"></i>${esc(t)}</span>`).join('')}</div>`}
+
 /* ---------- achados ---------- */
 function periodo(){const e=S.mes;return S.per==='mes'?[e,e]:S.per==='3m'?[back(e,2),e]:S.per==='12m'?[back(e,11),e]:['0000-00','9999-99']}
 function filtRegs(){const [a,b]=periodo();return S.regs.filter(r=>{const m=(r.data||'').slice(0,7);return m>=a&&m<=b&&(!S.fFun||r.funcaoId===S.fFun)&&(!S.fMeta||r.metaId===S.fMeta)})}
@@ -112,23 +120,36 @@ function vAchados(){
    ${AH.length?hb(groupCount(AH,a=>a.texto).slice(0,8).map(([k,l])=>({l:k.length>80?k.slice(0,78)+'…':k,s:(l[0].r.formTitulo||'')+(l[0].grupo?' · '+l[0].grupo:''),v:l.length,parts:gravParts(l)})))+'<h3 style="font-size:19px;margin:16px 0 8px">Por setor</h3>'+hb(groupCount(AH,a=>a.r.setor||'Não informado').map(([k,l])=>({l:k,v:l.length,parts:gravParts(l)}))):'<p class="empty">Nenhum desvio de trabalho em altura no período.</p>'}</section>
   <section class="pn wide"><h3>Demais riscos por setor</h3><p class="sub">Quantidade de desvios por categoria de risco e setor/frente de serviço.</p>${A.length?`<div class="scroll"><table class="mx"><thead><tr><th>Categoria</th>${sets.map(s=>`<th>${esc(s)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${cats.map(c=>`<tr><td>${esc(c)}</td>${sets.map(s=>{const v=hm[c+'|'+s]||0;return `<td class="c" style="background:color-mix(in srgb,var(--bad) ${Math.round(v/hmx*55)}%,transparent)">${v||''}</td>`}).join('')}<td class="c"><b>${A.filter(a=>(a.cat||'Outros')===c).length}</b></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Sem desvios no período.</p>'}</section>
   <section class="pn"><h3>Desvios por mês</h3><p class="sub">Seis meses até ${fMes(S.mes)}, por gravidade.</p><div class="cols">${byM.map((l,i)=>`<div><b>${l.length}</b><span class="st" style="height:${l.length/mmx*140}px">${gravParts(l).map(([v,c])=>v?`<i style="height:${v/l.length*100}%;background:var(--${c})"></i>`:'').join('')}</span>${fMes(months[i])}</div>`).join('')}</div>${lgGrav}</section>
-  <section class="pn"><h3>Fale Fácil e relatos</h3><p class="sub">${rel.length} relatos no período, por tipo.</p>${hb(groupCount(rel,r=>r.relato.tipo||'—').map(([k,l])=>({l:k,v:l.length,c:/Elogio|Boa|Sugest|corretiva/.test(k)?'ok':'bad'})))}</section></div>
+  <section class="pn"><h3>Fale Fácil e relatos</h3><p class="sub">${rel.length} relatos no período, por tipo.</p>${hb(groupCount(rel,r=>r.relato.tipo||'—').map(([k,l])=>({l:k,v:l.length,c:/Elogio|Boa|Sugest|corretiva/.test(k)?'ok':'bad'})))}</section>
+  <section class="pn wide"><h3>Fale Fácil por mês</h3><p class="sub">Relatos de cada tipo por mês, até ${fMes(S.mes)} (no máximo 12 meses).</p>${faleMes()}</section></div>
   <section class="pn"><h3>Exportar</h3><p class="sub">Planilha Excel com os filtros atuais: registros, desvios e a matriz do mês.</p><button class="btn" data-act="csvA">Baixar Excel (${regs.length} registros, ${A.length} desvios)</button></section>`}
 
 
 /* ---------- plano de ação / histórico ---------- */
 function vAcoes(){const hj=hoje();
-  if(S.acTab==='plano'){let A=flat(S.regs).filter(a=>(S.acSt==='pend'?a.status!=='Fechada':S.acSt==='venc'?a.status!=='Fechada'&&a.prazo&&a.prazo<hj:S.acSt==='todas'||a.status===S.acSt)&&(!S.acCat||a.cat===S.acCat)&&(!S.acFun||a.r.funcaoId===S.acFun));
-    A.sort((a,b)=>(a.prazo||'9999').localeCompare(b.prazo||'9999'));const shown=A.slice(0,200);
-    return tabsAc()+`<div class="bar1"><h2>${A.length} ${A.length===1?'ação':'ações'}</h2><label class="f">Status<select id="acSt">${opts([['pend','Pendentes'],['venc','Vencidas'],['Aberta','Abertas'],['Em tratamento','Em tratamento'],['Fechada','Fechadas'],['todas','Todas']],S.acSt)}</select></label>
-     <label class="f">Categoria<select id="acCat">${opts(S.cats.map(c=>[c,c]),S.acCat,'Todas')}</select></label><label class="f">Função<select id="acFun">${opts(funOrd().map(f=>[f.id,f.nome]),S.acFun,'Todas')}</select></label></div>
+  if(S.acTab==='plano'){
+    const q=(S.acBusca||'').toLowerCase();
+    let A=flat(S.regs).filter(a=>(S.acSt==='pend'?a.status!=='Fechada':S.acSt==='venc'?a.status!=='Fechada'&&a.prazo&&a.prazo<hj:S.acSt==='todas'||a.status===S.acSt)&&(!S.acCat||a.cat===S.acCat)&&(!S.acFun||a.r.funcaoId===S.acFun)&&(!S.acCol||a.r.colaboradorId===S.acCol)&&(!S.acForm||a.r.formId===S.acForm)&&(!S.acMes||(a.r.data||'').startsWith(S.acMes))&&(!q||[a.texto,a.desc,a.acao,a.resp,a.r.setor].join(' ').toLowerCase().includes(q)));
+    A.sort((a,b)=>(a.prazo||'9999').localeCompare(b.prazo||'9999'));const shown=A.slice(0,200);S._acLista=A;
+    const porPes=groupCount(A,a=>a.r.colaboradorId).map(([k,l])=>({l:nCol(k),s:nFun(by(S.colaboradores,k)?.funcaoId),v:l.length,parts:gravParts(l)}));
+    const porItem=groupCount(A,a=>a.texto||'—').slice(0,8).map(([k,l])=>({l:k.length>80?k.slice(0,78)+'…':k,s:l[0].r.formTitulo+' · '+new Set(l.map(x=>x.r.colaboradorId)).size+' pessoa(s)',v:l.length,parts:gravParts(l)}));
+    return tabsAc()+`<div class="bar1"><h2>${A.length} ${A.length===1?'não conformidade':'não conformidades'}</h2>
+     <label class="f">Situação<select id="acSt">${opts([['pend','Pendentes'],['venc','Vencidas'],['Aberta','Abertas'],['Em tratamento','Em tratamento'],['Fechada','Fechadas'],['todas','Todas']],S.acSt)}</select></label>
+     <label class="f">Mês<input type="month" id="acMes" value="${esc(S.acMes||'')}"></label>
+     <label class="f">Pessoa<select id="acCol">${opts(colOrd().map(c=>[c.id,c.nome]),S.acCol,'Todas')}</select></label>
+     <label class="f">Função<select id="acFun">${opts(funOrd().map(f=>[f.id,f.nome]),S.acFun,'Todas')}</select></label>
+     <label class="f">Formulário<select id="acForm">${opts([...S.formularios].sort((a,b)=>a.titulo.localeCompare(b.titulo)).map(f=>[f.id,f.titulo]),S.acForm,'Todos')}</select></label>
+     <label class="f">Categoria<select id="acCat">${opts(S.cats.map(c=>[c,c]),S.acCat,'Todas')}</select></label>
+     <label class="f">Buscar<input id="acBusca" value="${esc(S.acBusca||'')}" placeholder="item, ação, setor…"></label>
+     <button class="btn" data-act="limparAc">Limpar filtros</button><button class="btn p" data-act="xlsxAc" ${A.length?'':'disabled'}>Baixar Excel desta lista</button></div>
+     ${A.length?`<div class="grid"><section class="pn"><h3>Quem registrou</h3><p class="sub">Não conformidades por pessoa, com a gravidade.</p>${hb(porPes)}${lgGrav}</section><section class="pn"><h3>Quais itens</h3><p class="sub">Itens que mais aparecem nesta lista.</p>${hb(porItem)}</section></div>`:''}
      ${shown.map(a=>{const v=a.status!=='Fechada'&&a.prazo&&a.prazo<hj;return `<div class="card ac ${v?'venc':''}"><div><div class="t">${esc(a.texto||'Desvio')}</div><div><span class="chip ${esc(a.grav)}">${esc(a.grav||'Média')}</span><span class="chip">${esc(a.cat)}</span>${a.r.setor?`<span class="chip">${esc(a.r.setor)}</span>`:''}</div>
-      ${a.desc?`<div class="m">${esc(a.desc)}</div>`:''}<div class="m">Ação: ${esc(a.acao||'não definida')} · Resp.: ${esc(a.resp||'—')} · Prazo: <b style="color:${v?'var(--bad)':'inherit'}">${fData(a.prazo)}</b></div><div class="m">${esc(a.r.formTitulo)} · ${esc(nCol(a.r.colaboradorId))} · ${fData(a.r.data)}</div></div>
-      <label class="f">Status<select data-act="st" data-r="${esc(a.r.id)}" data-a="${esc(a.id)}" ${S.canWrite?'':'disabled'}>${opts(STAT.map(s=>[s,s]),a.status||'Aberta')}</select></label></div>`}).join('')||'<p class="empty">Nenhuma ação com esses filtros.</p>'}${A.length>200?'<p class="empty">Mostrando as 200 primeiras; use os filtros.</p>':''}`}
+      ${a.desc?`<div class="m">${esc(a.desc)}</div>`:''}<div class="m">Ação: ${esc(a.acao||'não definida')} · Resp.: ${esc(a.resp||'—')} · Prazo: <b style="color:${v?'var(--bad)':'inherit'}">${fData(a.prazo)}</b></div><div class="m"><b>${esc(nCol(a.r.colaboradorId))}</b> · ${esc(a.r.formTitulo)} · ${fData(a.r.data)} · <a href="#" data-act="ver" data-r="${esc(a.r.id)}">abrir registro</a></div></div>
+      <label class="f">Situação<select data-act="st" data-r="${esc(a.r.id)}" data-a="${esc(a.id)}">${opts(STAT.map(s=>[s,s]),a.status||'Aberta')}</select></label></div>`}).join('')||'<p class="empty">Nenhuma não conformidade com esses filtros.</p>'}${A.length>200?'<p class="empty">Mostrando as 200 primeiras; o Excel traz todas.</p>':''}`}
   const R=S.regs.filter(r=>(r.data||'').startsWith(S.hMes)&&(!S.hCol||r.colaboradorId===S.hCol)).sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0));
   return tabsAc()+`<div class="bar1"><h2>${R.length} registros em ${fMes(S.hMes)}</h2><label class="f">Mês<input type="month" id="hMes" value="${esc(S.hMes)}"></label><label class="f">Pessoa<select id="hCol">${opts(colOrd().map(c=>[c.id,c.nome]),S.hCol,'Todos')}</select></label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" data-act="pdfLista" ${R.length?'':'disabled'}>PDF dos registros listados</button><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="pdfFotos" checked style="width:20px;min-height:20px">com fotos</label></div></div>
    <div class="pn" style="padding:4px 10px"><table class="lst stack"><thead><tr><th>Data</th><th>Formulário</th><th>Colaborador</th><th>Setor</th><th>Desvios</th></tr></thead><tbody>${R.map(r=>`<tr data-act="ver" data-r="${esc(r.id)}"><td>${fData(r.data)}</td><td>${esc(r.formTitulo)}${r.exemplo?' <span class="chip">exemplo</span>':''}</td><td>${esc(nCol(r.colaboradorId))}</td><td>${esc(r.setor||'—')}</td><td>${(r.achados||[]).length||''}</td></tr>`).join('')}</tbody></table>${R.length?'':'<p class="empty">Nenhum registro.</p>'}</div>`}
-const tabsAc=()=>`<div class="tabs">${[['plano','Plano de ação'],['hist','Histórico de registros']].map(([k,l])=>`<button data-act="acTab" data-v="${k}" class="${S.acTab===k?'on':''}">${l}</button>`).join('')}</div>`;
+const tabsAc=()=>`<div class="tabs">${[['plano','Não conformidades e plano de ação'],['hist','Histórico de registros']].map(([k,l])=>`<button data-act="acTab" data-v="${k}" class="${S.acTab===k?'on':''}">${l}</button>`).join('')}</div>`;
 
 
 /* ---------- registro: detalhes, fotos e PDF ---------- */
@@ -305,14 +326,16 @@ function abasExport(regs) {
     ...A.map(a => [a.r.data, nCol(a.r.colaboradorId), nFun(a.r.funcaoId), nMeta(a.r.metaId), a.r.formTitulo, a.r.setor || '', a.grupo || '', a.texto, a.cat, a.grav, a.desc || '', a.acao || '', a.resp || '', a.prazo || '', a.status || 'Aberta', S.fotos.filter(f => f.desvioId === a.id).map(f => f.link).join(' ')])];
   const M = metasOrd(), rows = aderRows(S.mes);
   const X = [['Pessoa', 'Função', ...M.flatMap(m => [m.titulo + ' (prog)', m.titulo + ' (real)']), '% aderência'], ...rows.map(r => { const t = tot(r.cells); return [r.c.nome, nFun(r.c.funcaoId), ...r.cells.flatMap(c => [c.p, c.r]), t.p ? Math.round(ad(t) * 100) / 100 : ''] })];
-  return [{ nome: 'Registros', linhas: R, larg: [11, 28, 26, 30, 30, 14, 20, 20, 8, 10, 6, 8, 6, 24, 12, 16, 40, 18] }, { nome: 'Desvios', linhas: D, larg: [11, 28, 26, 28, 28, 20, 16, 60, 26, 10, 40, 36, 20, 11, 14, 40] }, { nome: 'Matriz ' + fMes(S.mes).replace('/', '-'), linhas: X, larg: [30, 28] }];
+  const FF = [['Data', 'Nome', 'Função', 'Formulário', 'Área / setor', 'Tipo', 'Local', 'Equipamento', 'Descrição', 'Causa do problema', 'Categoria de risco', 'Gravidade', 'Ação corretiva', 'Responsável', 'Prazo', 'Situação'],
+    ...regs.filter(r => r.tipo === 'relato' && r.relato).map(r => { const a = (r.achados || [])[0] || {}; return [r.data, nCol(r.colaboradorId), nFun(r.funcaoId), r.formTitulo, r.setor || '', r.relato.tipo, r.relato.local || '', r.relato.equip || '', r.relato.desc || '', r.relato.causa || '', a.cat || '', a.grav || '', a.acao || '', a.resp || '', a.prazo || '', a.id ? (a.status || 'Aberta') : ''] })];
+  return [{ nome: 'Registros', linhas: R, larg: [11, 28, 26, 30, 30, 14, 20, 20, 8, 10, 6, 8, 6, 24, 12, 16, 40, 18] }, { nome: 'Desvios', linhas: D, larg: [11, 28, 26, 28, 28, 20, 16, 60, 26, 10, 40, 36, 20, 11, 14, 40] }, { nome: 'Fale Fácil', linhas: FF, larg: [11, 28, 26, 26, 20, 18, 18, 18, 50, 36, 24, 10, 36, 20, 11, 14] }, { nome: 'Matriz ' + fMes(S.mes).replace('/', '-'), linhas: X, larg: [30, 28] }];
 }
 
 /* ---------- desenho ---------- */
 const VIEWS = { metas: vMetas, achados: vAchados, acoes: vAcoes, avisos: vAvisos, admin: vAdmin };
 const NAV = [['metas', 'Metas por função'], ['achados', 'Achados e riscos'], ['acoes', 'Plano de ação e registros'], ['avisos', 'Avisos'], ['admin', 'Administração']];
 function vLoginAdm() {
-  return `<div class="form" style="max-width:420px"><div class="pn"><h3>Administração</h3><p class="sub">Acesso da coordenação de SSMA.</p><form id="fLogin"><label class="f">Senha<input type="password" id="senha" autocomplete="current-password" required></label><button class="btn p big" style="margin-top:12px">Entrar</button></form></div><p style="text-align:center"><a href="./">Ir para o app dos líderes</a></p></div>`;
+  return `<div class="form" style="max-width:420px"><div class="pn"><h3>Administração</h3><p class="sub">Acesso da coordenação de SSMA.</p><form id="fLogin"><label class="f">Senha<input type="password" id="senha" autocomplete="current-password" required></label><button class="btn p big" style="margin-top:12px">Entrar</button></form></div><p style="text-align:center"><a href="${esc(window.APP_BASE || './')}">Ir para o app dos líderes</a></p></div>`;
 }
 function pinta() {
   $('#topActs').innerHTML = S.token ? '<button class="ib" data-act="recarregar">Atualizar</button>' : ''; $('#sub').textContent = 'Administração · coordenação de SSMA';
@@ -327,18 +350,20 @@ $('#navIn').addEventListener('click', e => { const a = e.target.closest('[data-n
 /* ---------- eventos ---------- */
 V.addEventListener('change', async e => {
   const t = e.target, id = t.id;
-  if (['mes', 'vis', 'per', 'fFun', 'fMeta', 'dim', 'acSt', 'acCat', 'acFun', 'hMes', 'hCol'].includes(id)) { S[id] = t.value || (id === 'mes' || id === 'hMes' ? hoje().slice(0, 7) : ''); pinta(); return }
+  if (['mes', 'vis', 'per', 'fFun', 'fMeta', 'dim', 'acSt', 'acCat', 'acFun', 'acCol', 'acForm', 'acMes', 'hMes', 'hCol'].includes(id)) { S[id] = t.value || (id === 'mes' || id === 'hMes' ? hoje().slice(0, 7) : ''); pinta(); return }
   if (id === 'avP') { S.avPara = t.value; const tt = $('#avT').value, xx = $('#avX').value; pinta(); $('#avT').value = tt; $('#avX').value = xx; return }
   if (t.dataset.act === 'st') { const r = by(S.regs, t.dataset.r); if (!r) return; try { await aapi('admin_status', { desvioId: t.dataset.a, status: t.value }); r.achados = r.achados.map(a => a.id === t.dataset.a ? { ...a, status: t.value } : a); toast('Situação atualizada'); pinta() } catch (er) { toast(er.message) } return }
   if (t.dataset.fun) { const f = by(S.funcoes, t.dataset.fun); if (f && t.value.trim() && t.value.trim() !== f.nome) { try { await put('funcoes', { ...f, nome: t.value.trim() }); toast('Função renomeada') } catch (er) { } } return }
 });
-V.addEventListener('input', e => { const t = e.target; if (t.dataset.alvo) { const [m, f] = t.dataset.alvo.split('|'); (S.pend[m] = S.pend[m] || {})[f] = t.value === '' ? 0 : +t.value; const s = $('#pendN'); if (s) s.textContent = 'Alterações não salvas' } });
+V.addEventListener('input', e => { const t = e.target; if (t.id === 'acBusca') { clearTimeout(S._bt); S._bt = setTimeout(() => { S.acBusca = t.value; const p = t.selectionStart; pinta(); const n = $('#acBusca'); if (n) { n.focus(); n.setSelectionRange(p, p) } }, 350); return } if (t.dataset.alvo) { const [m, f] = t.dataset.alvo.split('|'); (S.pend[m] = S.pend[m] || {})[f] = t.value === '' ? 0 : +t.value; const s = $('#pendN'); if (s) s.textContent = 'Alterações não salvas' } });
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || b.closest('.ov')) return; const a = b.dataset.act, v = b.dataset.v;
   const ocupado = async f => { b.disabled = true; try { await f() } catch (er) { toast(er.message, 6000) } finally { b.disabled = false } };
   if (a === 'recarregar') return ocupado(async () => { await carregar(); pinta(); toast('Dados atualizados') });
   if (a === 'acTab') { S.acTab = v; pinta(); return }
-  if (a === 'ver') { verReg(b.dataset.r); return }
+  if (a === 'ver') { e.preventDefault(); verReg(b.dataset.r); return }
+  if (a === 'limparAc') { Object.assign(S, { acSt: 'pend', acCat: '', acFun: '', acCol: '', acForm: '', acMes: '', acBusca: '' }); pinta(); return }
+  if (a === 'xlsxAc') return ocupado(async () => { const A = S._acLista || []; const L = [['Data', 'Quem registrou', 'Função', 'Meta', 'Formulário', 'Setor', 'Grupo', 'Item não conforme', 'Categoria de risco', 'Gravidade', 'Descrição', 'Ação', 'Responsável', 'Prazo', 'Situação'], ...A.map(x => [x.r.data, nCol(x.r.colaboradorId), nFun(x.r.funcaoId), nMeta(x.r.metaId), x.r.formTitulo, x.r.setor || '', x.grupo || '', x.texto, x.cat, x.grav, x.desc || '', x.acao || '', x.resp || '', x.prazo || '', x.status || 'Aberta'])]; baixarBlob(`SSMA - nao conformidades - ${hoje()}.xlsx`, await xlsx([{ nome: 'Não conformidades', linhas: L, larg: [11, 28, 26, 28, 28, 20, 16, 60, 24, 10, 40, 36, 20, 11, 14] }])) });
   if (a === 'adm') { S.adm = v; pinta(); return }
   if (a === 'saveAlvos') return ocupado(async () => { const ids = Object.keys(S.pend); for (const id of ids) { const m = by(S.metas, id); if (m) m.alvos = { ...(m.alvos || {}), ...S.pend[id] } } if (ids.length) await salvarLista('metas'); S.pend = {}; toast(ids.length ? 'Metas salvas' : 'Nada a salvar'); pinta() });
   if (a === 'editMeta') return editMeta(v);
@@ -346,7 +371,7 @@ document.addEventListener('click', async e => {
   if (a === 'addFun') { const n = $('#novaFun').value.trim(); if (!n) return; return ocupado(async () => { await put('funcoes', { id: uid('fn'), nome: n }); pinta() }) }
   if (a === 'delFun') { if (await ask(`Excluir a função “${nFun(v)}”?`, 'Excluir')) return ocupado(async () => { await del('funcoes', v); pinta() }); return }
   if (a === 'editCol') return editCol(v);
-  if (a === 'listaPins') { modal('PINs de acesso', `<table class="lst"><thead><tr><th>Nome</th><th>Função</th><th>PIN</th></tr></thead><tbody>${colOrd().map(c => `<tr><td>${esc(c.nome)}</td><td>${esc(nFun(c.funcaoId))}</td><td><b>${esc(c.pin)}</b></td></tr>`).join('')}</tbody></table><p style="font-size:13px;color:var(--mut)">Recorte e entregue a cada pessoa. Link do app: ${esc(location.href.replace(/#.*$/, ''))}</p><button class="btn" onclick="window.print()">Imprimir</button>`); return }
+  if (a === 'listaPins') { modal('PINs de acesso', `<table class="lst"><thead><tr><th>Nome</th><th>Função</th><th>PIN</th></tr></thead><tbody>${colOrd().map(c => `<tr><td>${esc(c.nome)}</td><td>${esc(nFun(c.funcaoId))}</td><td><b>${esc(c.pin)}</b></td></tr>`).join('')}</tbody></table><p style="font-size:13px;color:var(--mut)">Recorte e entregue a cada pessoa. Link do app: ${esc(new URL(window.APP_BASE || './', location.href).href)}</p><button class="btn" onclick="window.print()">Imprimir</button>`); return }
   if (a === 'editForm') return editForm(v);
   if (a === 'delForm') { if (await ask(`Excluir o formulário “${fm(v)?.titulo}”? Ele sai das metas que o usam.`, 'Excluir')) return ocupado(async () => { S.metas = S.metas.map(m => ({ ...m, formIds: (m.formIds || []).filter(x => x !== v) })); await salvarLista('metas'); await del('formularios', v); pinta() }); return }
   if (a === 'saveCats') { const c = $('#catsTa').value.split('\n').map(s => s.trim()).filter(Boolean); if (c.length) return ocupado(async () => { await salvarCfg({ cats: c }); toast('Categorias salvas') }); return }
