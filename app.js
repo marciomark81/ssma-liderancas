@@ -1,6 +1,6 @@
 /* App de campo: líderes registram inspeções, relatos e atividades. Funciona sem internet. */
 {
-const A = { init: LS.get('init'), user: LS.get('user'), meus: LS.get('meus'), locais: LS.get('locais', []), fila: [], view: 'home', draft: null, saved: null, sync: false, erroSync: '', pin: '', loginId: null, busca: '', deferred: null, lidos: LS.get('lidos', []) };
+const A = { rasc: {}, init: LS.get('init'), user: LS.get('user'), meus: LS.get('meus'), locais: LS.get('locais', []), fila: [], view: 'home', draft: null, saved: null, sync: false, erroSync: '', pin: '', loginId: null, busca: '', deferred: null, lidos: LS.get('lidos', []) };
 const V = $('#v');
 const metasOrd = () => [...(A.init?.metas || [])].sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99));
 const fm = id => by(A.init?.formularios, id);
@@ -93,7 +93,8 @@ function vHome() {
   const late = new Set(s.atrasos.map(a => a.metaId));
   return barraStatus() + (s.atrasos.length ? `<div class="note bad"><b>Atenção:</b> ${s.atrasos.length === 1 ? 'uma meta está' : s.atrasos.length + ' metas estão'} abaixo do esperado até hoje: ${s.atrasos.map(a => esc(a.meta) + ` (${a.real} de ${a.esperado})`).join('; ')}.</div>` : '')
     + (s.vencidas.length ? `<div class="note bad"><div class="r"><span><b>${s.vencidas.length}</b> ${s.vencidas.length === 1 ? 'ação vencida' : 'ações vencidas'} no plano de ação.</span><button class="btn s" data-act="ir" data-v="acoes">Ver</button></div></div>` : '')
-    + `<div class="form"><button class="btn p big" data-act="novo">+ Novo registro</button><button class="btn big" data-act="meus" style="margin-top:10px">Meus registros (${todosMeus().length})</button>
+    + (meusRasc().length ? `<div class="note"><div class="r"><span><b>${meusRasc().length}</b> ${meusRasc().length === 1 ? 'rascunho ainda não enviado' : 'rascunhos ainda não enviados'}.</span><button class="btn s" data-act="meus">Ver</button></div></div>` : '')
+    + `<div class="form"><button class="btn p big" data-act="novo">+ Novo registro</button><button class="btn big" data-act="meus" style="margin-top:10px">Meus registros (${todosMeus().length}${meusRasc().length ? ' + ' + meusRasc().length + ' rascunho' + (meusRasc().length > 1 ? 's' : '') : ''})</button>
     <div class="bar1" style="margin:22px 0 10px"><h2>Minhas metas de ${MESES_L[+mes.slice(5) - 1]}</h2><span class="num" style="font-size:30px">${tot.p ? P(tot.r / tot.p) : '—'}</span></div>
     ${mine.map(m => { const a = alvo(m.id), r = c[m.id] || 0; return `<button class="meta ${r >= a ? 'done' : late.has(m.id) ? 'late' : ''}" data-act="novo" data-v="${esc(m.id)}"><span>${esc(m.titulo)}</span><b>${r} de ${a}</b><span class="ht"><i class="${r >= a ? 'ok' : late.has(m.id) ? 'bad' : ''}" style="width:${Math.min(1, r / a) * 100}%"></i></span></button>` }).join('') || '<p class="empty">Você não tem metas cadastradas. Fale com a coordenação de SSMA.</p>'}
     <div class="bar1" style="margin:22px 0 10px"><h2>Plano de ação</h2><button class="btn s" data-act="ir" data-v="acoes">Ver tudo (${d.length})</button></div>
@@ -129,7 +130,10 @@ function vMeus() {
   for (const r of L) { const m = String(r.data).slice(0, 7); if (!g.has(m)) g.set(m, []); g.get(m).push(r) }
   const dias = diasEdicao();
   return barraStatus() + `<div class="form"><button class="btn s" data-act="ir" data-v="home">‹ Início</button><h2 style="font-size:34px;margin:12px 0 4px">Meus registros</h2>
-   <p style="color:var(--mut);margin:0 0 12px">Tudo o que você enviou nos últimos 3 meses. Toque para ver os detalhes${dias > 0 ? `, corrigir ou cancelar (até ${dias} dias depois do envio)` : ''}.</p>
+   ${meusRasc().length ? `<div class="gh" style="background:var(--warn)">Rascunhos não enviados · ${meusRasc().length}</div>` + meusRasc().map(d => { const m = by(A.init.metas, d.metaId), f = fm(d.formId), at = new Date(d.atualizado || Date.now());
+     return `<div class="card" style="border-left:5px solid var(--warn)"><div class="t">${d.editId ? 'Edição: ' : ''}${esc(f?.titulo || m?.titulo || 'Registro')}</div><div class="m">${fData(d.data)} · ${esc(d.setor || 'sem setor')} · salvo ${pad(at.getDate())}/${pad(at.getMonth() + 1)} ${pad(at.getHours())}:${pad(at.getMinutes())}</div>
+       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn p s" data-act="abrirRasc" data-v="${esc(d.rid)}">Continuar e enviar</button><button class="btn s d" data-act="delRasc" data-v="${esc(d.rid)}">Excluir rascunho</button></div></div>` }).join('') : ''}
+   <p style="color:var(--mut);margin:12px 0">Tudo o que você enviou nos últimos 3 meses. Toque para ver os detalhes${dias > 0 ? `, corrigir ou cancelar (até ${dias} dias depois do envio)` : ''}.</p>
    ${[...g].map(([m, rs]) => `<div class="gh">${MESES_L[+m.slice(5) - 1]} de ${m.slice(0, 4)} · ${rs.length}</div>` + rs.map(r => { const nc = (r.achados || []).length, ab = (r.achados || []).filter(a => a.status !== 'Fechada').length;
      return `<button class="meta" data-act="verReg" data-v="${esc(r.id)}"><span><b style="font-family:inherit;font-size:16px;white-space:normal">${esc(r.formTitulo || 'Registro')}</b><br><small style="color:var(--mut)">${fData(r.data)} · ${esc(r.setor || 'sem setor')}</small></span>
        <span style="text-align:right;font-size:13px">${r.local ? '<span class="chip Média">aguardando envio</span>' : ''}${r.editadoEm ? '<span class="chip">editado</span>' : ''}${nc ? `<span class="chip ${ab ? 'Alta' : 'ok'}">${nc} desvio${nc > 1 ? 's' : ''}</span>` : '<span class="chip ok">sem desvios</span>'}</span></button>` }).join('')).join('') || '<p class="empty">Nenhum registro enviado nos últimos 3 meses.</p>'}</div>`;
@@ -179,12 +183,17 @@ async function editarReg(r) {
   if (r.tipo === 'atividade') { d.tema = r.tema || ''; d.equipe = r.equipe || ''; d.participantes = r.participantes ? String(r.participantes) : ''; d.desvios = (r.achados || []).map(a => ({ _id: a.id, cat: a.cat, grav: a.grav, desc: a.desc || a.texto, acao: a.acao, resp: a.resp, prazo: a.prazo })) }
   const naFila = (await IDB.all()).filter(x => x.acao === 'foto' && x.dados.registroId === r.id).map(x => x.dados.idx);
   d.fotoBase = Math.max((r.fotos || []).length, ...naFila, 0);
-  A.draft = d; A.saved = null; A.view = 'reg'; salvaDraft(); pinta(); scrollTo(0, 0);
+  d.rid = 'e-' + r.id;
+  if (A.rasc[d.rid]) { A.draft = JSON.parse(JSON.stringify(A.rasc[d.rid])); toast('Continuando a edição que você não tinha enviado.') } else A.draft = d;
+  A.saved = null; A.view = 'reg'; pinta(); scrollTo(0, 0);
 }
 
 /* ---------- registrar ---------- */
-function novoDraft(metaId = '') { return { colab: A.user.id, metaId, formId: '', data: hoje(), projeto: A.init?.projeto || '', setor: LS.get('ultSetor', ''), respSetor: '', extra: '', obs: '', respostas: {}, ach: {}, relato: { tipo: '', cat: '', grav: 'Média' }, tema: '', equipe: '', participantes: '', desvios: [], fotos: {}, assinatura: '' } }
-let _sv; function salvaDraft() { clearTimeout(_sv); _sv = setTimeout(() => IDB.set('draft', A.draft).catch(() => { }), 600) }
+function novoDraft(metaId = '') { return { rid: uid('d'), colab: A.user.id, metaId, formId: '', data: hoje(), projeto: A.init?.projeto || '', setor: LS.get('ultSetor', ''), respSetor: '', extra: '', obs: '', respostas: {}, ach: {}, relato: { tipo: '', cat: '', grav: 'Média' }, tema: '', equipe: '', participantes: '', desvios: [], fotos: {}, assinatura: '' } }
+let _sv; function salvaDraft() { clearTimeout(_sv); _sv = setTimeout(salvaRascAgora, 600) }
+function salvaRascAgora() { clearTimeout(_sv); const d = A.draft; if (!d || !d.metaId) return; d.rid = d.rid || uid('d'); A.rasc[d.rid] = JSON.parse(JSON.stringify({ ...d, atualizado: Date.now() })); IDB.set('rasc', A.rasc).catch(() => { }) }
+function apagaRasc(rid) { if (!rid || !A.rasc[rid]) return; delete A.rasc[rid]; IDB.set('rasc', A.rasc).catch(() => { }) }
+const meusRasc = () => Object.values(A.rasc).filter(d => d.colab === A.user?.id && d.metaId).sort((a, b) => (b.atualizado || 0) - (a.atualizado || 0));
 function fotosHTML(key) {
   const L = A.draft.fotos[key] || [];
   return `<div class="fotos">${L.map((u, i) => `<div class="ph"><img src="${u}" alt="Foto ${i + 1}"><button data-act="rmFoto" data-k="${esc(key)}" data-i="${i}" aria-label="Remover foto">✕</button></div>`).join('')}</div>
@@ -199,7 +208,7 @@ function achFields(path, a, cats = true, desc = true) {
   <div><div style="font-size:13px;color:var(--mut);font-weight:600">Fotos (evidência)</div>${fotosHTML(path)}</div></div>`
 }
 function vReg() {
-  if (A.saved) { const s = A.saved; return `<div class="form"><div class="pn" style="border-left:6px solid var(--ok)"><h2 style="font-size:32px">${s.editado ? 'Registro atualizado' : 'Registro salvo'}</h2><p>${esc(s.form)} — ${fData(s.data)}. ${s.n ? `<b>${s.n} desvio${s.n > 1 ? 's' : ''}</b> no plano de ação.` : 'Nenhum desvio.'} ${s.f ? s.f + ' foto(s).' : ''}</p><p>${navigator.onLine ? 'Enviando para o servidor…' : '<b>Sem internet:</b> ele está guardado no celular e será enviado sozinho quando houver conexão.'}</p><p>Meta “${esc(s.meta)}”: <b>${s.r} de ${s.p}</b> no mês.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn p" data-act="novo">Novo registro</button><button class="btn" data-act="verReg" data-v="${esc(s.id)}">Ver o registro</button><button class="btn" data-act="ir" data-v="home">Início</button></div></div></div>` }
+  if (A.saved) { const s = A.saved; return `<div class="form"><div class="pn" style="border-left:6px solid var(--ok)"><h2 style="font-size:32px">${s.editado ? 'Alterações enviadas' : 'Registro enviado'}</h2><p>${esc(s.form)} — ${fData(s.data)}. ${s.n ? `<b>${s.n} desvio${s.n > 1 ? 's' : ''}</b> no plano de ação.` : 'Nenhum desvio.'} ${s.f ? s.f + ' foto(s).' : ''}</p><p>${navigator.onLine ? 'Enviando para o servidor…' : '<b>Sem internet:</b> ele está guardado no celular e será enviado sozinho quando houver conexão.'}</p><p>Meta “${esc(s.meta)}”: <b>${s.r} de ${s.p}</b> no mês.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn p" data-act="novo">Novo registro</button><button class="btn" data-act="verReg" data-v="${esc(s.id)}">Ver o registro</button><button class="btn" data-act="ir" data-v="home">Início</button></div></div></div>` }
   const d = A.draft, M = metasOrd(), mine = M.filter(m => alvo(m.id) > 0), other = M.filter(m => !alvo(m.id));
   const m = by(A.init.metas, d.metaId), fids = (m?.formIds || []).filter(fm);
   if (m && fids.length === 1) d.formId = fids[0]; if (d.formId && !fids.includes(d.formId)) d.formId = '';
@@ -237,7 +246,7 @@ function vReg() {
    ${f.tipo === 'checklist' ? `<div style="margin-top:12px"><div style="font-size:13px;color:var(--mut);font-weight:600">Fotos gerais (opcional)</div>${fotosHTML('geral')}</div>` : ''}
    <div class="gh">Assinatura do responsável pela inspeção</div><canvas class="sig" id="sig" aria-label="Área para assinar com o dedo"></canvas><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span style="font-size:13px;color:var(--mut)">${d.assinatura ? 'Assinado.' : 'Assine com o dedo (opcional).'}</span><button class="btn s" data-act="limpaSig">Limpar</button></div>`
       : '<p class="empty" style="margin-top:12px">Escolha a meta e o formulário para abrir os itens.</p>'}</div>
-  ${f ? `<div class="foot"><div class="pg">${f.tipo === 'checklist' ? `<b>${ans} de ${f.itens.length}</b> respondidos · <b style="color:var(--bad)">${nNC}</b> não atende` : esc(f.titulo)}</div><button class="btn p" data-act="salvar">${E ? 'Salvar alterações' : 'Salvar'}</button></div>` : ''}`;
+  ${f ? `<div class="foot"><div class="pg">${f.tipo === 'checklist' ? `<b>${ans} de ${f.itens.length}</b> respondidos · <b style="color:var(--bad)">${nNC}</b> não atende` : esc(f.titulo)}</div><button class="btn" data-act="salvarRasc">Salvar rascunho</button><button class="btn p" data-act="salvar">${E ? 'Enviar alterações' : 'Enviar'}</button></div>` : ''}`;
 }
 function montaSig() { const c = $('#sig'); if (!c) return; const p = padAssinatura(c, v => { A.draft.assinatura = v; salvaDraft() }); A._sig = p; if (A.draft.assinatura) { const i = new Image(); i.onload = () => { const r = c.getBoundingClientRect(); c.getContext('2d').drawImage(i, 0, 0, r.width, r.height) }; i.src = A.draft.assinatura } }
 function bindDraft(path, val) { const d = A.draft, p = path.split('|'); if (p[0] === 'f') d[p[1]] = val; else if (p[0] === 'rel') d.relato[p[1]] = val; else if (p[0] === 'ach') (d.ach[p[1]] = d.ach[p[1]] || {})[p[2]] = val; else if (p[0] === 'dv') d.desvios[+p[1]][p[2]] = val; salvaDraft() }
@@ -275,7 +284,7 @@ async function salvar() {
   if (ed && A.meus?.registros) { const k = A.meus.registros.findIndex(x => x.id === r.id); if (k >= 0) { A.meus.registros[k] = { ...A.meus.registros[k], ...copia, editadoEm: 'aguardando envio' }; LS.set('meus', A.meus) } }
   LS.set('ultSetor', r.setor); LS.set('setores', [...new Set([r.setor, ...LS.get('setores', [])])].slice(0, 30));
   A.saved = { form: f.titulo, data: r.data, n: ach.length, f: nf, meta: m.titulo, r: contagem(r.data.slice(0, 7))[m.id] || 0, p: alvo(m.id), editado: !!ed, id: r.id };
-  A.draft = null; IDB.set('draft', null).catch(() => { }); pinta(); scrollTo(0, 0); sincronizar();
+  apagaRasc(d.rid); A.draft = null; pinta(); scrollTo(0, 0); sincronizar();
 }
 
 /* ---------- ajuda / instalar / notificações ---------- */
@@ -283,7 +292,7 @@ const PASSOS = [
   ['Bem-vindo', 'Este app registra as atividades de SSMA da sua matriz de comprometimento: inspeções, DDS, Fale Fácil, caminhadas e reuniões. A coordenação acompanha tudo em tempo real.'],
   ['Suas metas', 'Na tela inicial aparecem as metas do mês com quanto você já fez. Toque numa meta para registrar. Vermelho é atraso em relação ao esperado até hoje.'],
   ['Preenchendo', 'Em cada item marque Atende, Não atende ou N/A. Ao marcar “Não atende”, informe a gravidade, a ação, o responsável e o prazo, e tire uma foto como evidência. A foto recebe data e hora.'],
-  ['Sem internet', 'Pode preencher no campo sem sinal. Ao salvar, o registro fica guardado no celular e é enviado sozinho quando a internet voltar. Não apague os dados do navegador com envios pendentes.'],
+  ['Salvar e enviar', '“Salvar rascunho” guarda no celular sem enviar: continue depois em Meus registros. “Enviar” manda para a coordenação. Sem internet, o envio fica na fila e sobe sozinho quando o sinal voltar. Não apague os dados do navegador com rascunhos ou envios pendentes.'],
   ['Plano de ação', 'Os desvios encontrados viram ações. Acompanhe em “Plano de ação” e mude para “Fechada” quando forem corrigidos.'],
   ['Avisos', 'Ative as notificações para receber os alertas de metas atrasadas e as mensagens da coordenação. No iPhone, instale o app na tela de início antes.', true]
 ];
@@ -330,12 +339,15 @@ document.addEventListener('click', async e => {
   else if (a === 'sync') sincronizar();
   else if (a === 'relogin') { const id = A.user.id; sair(); A.loginId = id; pinta() }
   else if (a === 'descartar') { const L = (await IDB.all()).sort((x, y) => x.qid - y.qid), it = L.find(x => x.erro); if (it && await ask(`Descartar o envio com erro (${it.acao === 'foto' ? 'uma foto' : 'um registro'})?\nErro: ${it.erro}`, 'Descartar')) { await IDB.del(it.qid); A.fila = await IDB.all(); A.erroSync = ''; sincronizar() } }
-  else if (a === 'novo') { A.saved = null; const salvo = await IDB.get('draft').catch(() => null); if (salvo && salvo.colab === A.user.id && !v && (salvo.metaId) && await ask(salvo.editId ? 'Há uma edição de registro não terminada. Continuar de onde parou?' : 'Há um registro não terminado. Continuar de onde parou?', 'Continuar')) A.draft = salvo; else A.draft = novoDraft(v || ''); A.view = 'reg'; pinta(); scrollTo(0, 0) }
-  else if (a === 'sairReg') { if (A.draft?.editId) { if (!await ask('Sair sem salvar as alterações deste registro?', 'Sair sem salvar')) return; A.regSel = A.draft.editId; A.draft = null; IDB.set('draft', null).catch(() => { }); A.view = 'ver'; pinta(); scrollTo(0, 0); return } A.view = 'home'; pinta(); if (A.draft?.metaId) toast('O preenchimento ficou guardado. Toque em “Novo registro” para continuar.') }
+  else if (a === 'novo') { A.saved = null; salvaRascAgora(); A.draft = novoDraft(v || ''); A.view = 'reg'; pinta(); scrollTo(0, 0) }
+  else if (a === 'sairReg') { const d = A.draft; if (d?.metaId) { salvaRascAgora(); toast('Guardado como rascunho em Meus registros. Ainda não foi enviado.', 4500) } A.draft = null; if (d?.editId) { A.regSel = d.editId; A.view = 'ver' } else A.view = 'home'; pinta(); scrollTo(0, 0) }
+  else if (a === 'salvarRasc') { if (!A.draft?.metaId) { toast('Escolha a meta antes de salvar.'); return } salvaRascAgora(); A.draft = null; A.view = 'meus'; pinta(); scrollTo(0, 0); toast('Rascunho salvo no celular. Toque em Enviar quando terminar.', 4500) }
+  else if (a === 'abrirRasc') { const r = A.rasc[v]; if (!r) return; salvaRascAgora(); A.draft = JSON.parse(JSON.stringify(r)); A.saved = null; A.view = 'reg'; pinta(); scrollTo(0, 0) }
+  else if (a === 'delRasc') { if (await ask('Excluir este rascunho? O que foi preenchido nele será perdido.', 'Excluir')) { apagaRasc(v); pinta() } }
   else if (a === 'meus') { A.view = 'meus'; A.saved = null; pinta(); scrollTo(0, 0) }
   else if (a === 'verReg') { A.regSel = v; A.view = 'ver'; A.saved = null; pinta(); scrollTo(0, 0) }
   else if (a === 'cancelarReg') { const r = todosMeus().find(x => x.id === v); if (r) cancelarReg(r) }
-  else if (a === 'editarReg') { const r = todosMeus().find(x => x.id === v); if (!r) return; if (A.draft?.metaId && !A.draft.editId && !await ask('Há um registro novo não terminado. Ele será descartado para abrir a edição. Continuar?', 'Continuar')) return; editarReg(r) }
+  else if (a === 'editarReg') { const r = todosMeus().find(x => x.id === v); if (!r) return; salvaRascAgora(); editarReg(r) }
   else if (a === 'ans') { d.respostas[b.dataset.i] = v; salvaDraft(); repinta() }
   else if (a === 'allC') { fm(d.formId).itens.forEach(i => { if (!d.respostas[i.id]) d.respostas[i.id] = 'C' }); salvaDraft(); repinta() }
   else if (a === 'grav') { getAch(b.dataset.p).grav = v; salvaDraft(); $$(`[data-act=grav][data-p="${b.dataset.p}"]`).forEach(x => x.className = x.dataset.v === v ? 'on ' + v : '') }
@@ -361,6 +373,7 @@ document.addEventListener('input', e => { const t = e.target; if (t.dataset.b &&
 (async () => {
   registrarSW();
   try { A.fila = await IDB.all() } catch (e) { }
+  try { A.rasc = (await IDB.get('rasc')) || {}; const velho = await IDB.get('draft'); if (velho && velho.metaId) { velho.rid = velho.rid || (velho.editId ? 'e-' + velho.editId : uid('d')); velho.atualizado = Date.now(); A.rasc[velho.rid] = velho; await IDB.set('rasc', A.rasc) } if (velho) await IDB.set('draft', null) } catch (e) { }
   pinta();
   if (!servidorOk()) { V.innerHTML = '<div class="form"><div class="note bad">O endereço do servidor ainda não foi configurado no arquivo config.js.</div></div>'; return }
   if (navigator.onLine) { A.carregando = true; pinta(); try { await carregarInit() } catch (e) { } A.carregando = false }

@@ -144,7 +144,7 @@ function vAcoes(){const hj=hoje();
      <button class="btn" data-act="limparAc">Limpar filtros</button><button class="btn p" data-act="xlsxAc" ${A.length?'':'disabled'}>Baixar Excel desta lista</button></div>
      ${A.length?`<div class="grid"><section class="pn"><h3>Quem registrou</h3><p class="sub">Não conformidades por pessoa, com a gravidade.</p>${hb(porPes)}${lgGrav}</section><section class="pn"><h3>Quais itens</h3><p class="sub">Itens que mais aparecem nesta lista.</p>${hb(porItem)}</section></div>`:''}
      ${shown.map(a=>{const v=a.status!=='Fechada'&&a.prazo&&a.prazo<hj;return `<div class="card ac ${v?'venc':''}"><div><div class="t">${esc(a.texto||'Desvio')}</div><div><span class="chip ${esc(a.grav)}">${esc(a.grav||'Média')}</span><span class="chip">${esc(a.cat)}</span>${a.r.setor?`<span class="chip">${esc(a.r.setor)}</span>`:''}</div>
-      ${a.desc?`<div class="m">${esc(a.desc)}</div>`:''}<div class="m">Ação: ${esc(a.acao||'não definida')} · Resp.: ${esc(a.resp||'—')} · Prazo: <b style="color:${v?'var(--bad)':'inherit'}">${fData(a.prazo)}</b></div><div class="m"><b>${esc(nCol(a.r.colaboradorId))}</b> · ${esc(a.r.formTitulo)} · ${fData(a.r.data)} · <a href="#" data-act="ver" data-r="${esc(a.r.id)}">abrir registro</a></div></div>
+      ${a.desc?`<div class="m">${esc(a.desc)}</div>`:''}<div class="m">Ação: ${esc(a.acao||'não definida')} · Resp.: ${esc(a.resp||'—')} · Prazo: <b style="color:${v?'var(--bad)':'inherit'}">${fData(a.prazo)}</b></div><div class="m"><b>${esc(nCol(a.r.colaboradorId))}</b> · ${esc(a.r.formTitulo)} · ${fData(a.r.data)} · <a href="#" data-act="ver" data-r="${esc(a.r.id)}">abrir registro</a> · <a href="#" data-act="edAcao" data-r="${esc(a.r.id)}" data-a="${esc(a.id)}">editar ação</a></div></div>
       <label class="f">Situação<select data-act="st" data-r="${esc(a.r.id)}" data-a="${esc(a.id)}">${opts(STAT.map(s=>[s,s]),a.status||'Aberta')}</select></label></div>`}).join('')||'<p class="empty">Nenhuma não conformidade com esses filtros.</p>'}${A.length>200?'<p class="empty">Mostrando as 200 primeiras; o Excel traz todas.</p>':''}`}
   const R=S.regs.filter(r=>(r.data||'').startsWith(S.hMes)&&(!S.hCol||r.colaboradorId===S.hCol)).sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0));
   return tabsAc()+`<div class="bar1"><h2>${R.length} registros em ${fMes(S.hMes)}</h2><label class="f">Mês<input type="month" id="hMes" value="${esc(S.hMes)}"></label><label class="f">Pessoa<select id="hCol">${opts(colOrd().map(c=>[c.id,c.nome]),S.hCol,'Todos')}</select></label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" data-act="pdfLista" ${R.length?'':'disabled'}>PDF dos registros listados</button><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="pdfFotos" checked style="width:20px;min-height:20px">com fotos</label></div></div>
@@ -174,7 +174,7 @@ async function baixarPDF(regs, nome, comFotos = true, btn) {
 const nomeArq = r => `${r.data} - ${nCol(r.colaboradorId).split(' ').filter((_, i, a) => i === 0 || i === a.length - 1).join(' ')} - ${r.formTitulo}.pdf`.replace(/[\\/:*?"<>|]/g, '-');
 function verReg(id) {
   const r = by(S.regs, id); if (!r) return; const f = fm(r.formId);
-  let h = `<p style="color:var(--mut);margin-top:0">${esc(nCol(r.colaboradorId))} · ${esc(nFun(r.funcaoId))} · ${fData(r.data)} · ${esc(r.setor || 'sem setor')}${r.respSetor ? ' · resp. ' + esc(r.respSetor) : ''}${r.enviadoEm ? ' · enviado ' + fData(r.enviadoEm) + ' ' + String(r.enviadoEm).slice(11, 16) : ''}${r.editadoEm ? ' · <b>editado pelo supervisor em ' + fData(r.editadoEm) + ' ' + String(r.editadoEm).slice(11, 16) + '</b>' : ''}</p>
+  let h = `<p style="color:var(--mut);margin-top:0">${esc(nCol(r.colaboradorId))} · ${esc(nFun(r.funcaoId))} · ${fData(r.data)} · ${esc(r.setor || 'sem setor')}${r.respSetor ? ' · resp. ' + esc(r.respSetor) : ''}${r.enviadoEm ? ' · enviado ' + fData(r.enviadoEm) + ' ' + String(r.enviadoEm).slice(11, 16) : ''}${r.editadoEm ? ' · <b>editado ' + (r.editadoPor ? 'pela coordenação' : 'pelo supervisor') + ' em ' + fData(r.editadoEm) + ' ' + String(r.editadoEm).slice(11, 16) + '</b>' : ''}</p>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn p" data-pdf="1">Baixar PDF</button><button class="btn" data-pdf="0">PDF sem fotos</button></div>`;
   const F = fotosReg(r.id); if (F.length) h += `<div class="fotos" id="thumbs">${F.map(x => `<div class="ph" data-f="${esc(x.fileId)}" title="${esc(x.arquivo)}"></div>`).join('')}</div><p style="font-size:12px;color:var(--mut)">${F.length} foto(s) no Drive.</p>`;
   if (r.tipo === 'checklist' && f) { const L = { C: 'Atende', NC: 'Não atende', NA: 'N/A' }; h += `<table class="lst"><tbody>${f.itens.map((it, i) => { const v = (r.respostas || {})[it.id]; return `<tr><td style="width:28px;color:var(--mut)">${i + 1}</td><td>${esc(it.texto)}</td><td style="white-space:nowrap;font-weight:700;color:${v === 'NC' ? 'var(--bad)' : v === 'C' ? 'var(--ok)' : 'var(--mut)'}">${L[v] || '—'}</td></tr>` }).join('')}</tbody></table>` }
@@ -182,14 +182,94 @@ function verReg(id) {
   if (r.tema || r.equipe) h += `<p>Tema: <b>${esc(r.tema || '—')}</b> · Equipe: ${esc(r.equipe || '—')} · ${r.participantes || 0} participantes</p>`;
   if ((r.achados || []).length) h += `<h3 style="font-size:20px;margin:14px 0 6px">Desvios</h3>` + r.achados.map(a => `<div class="card"><div class="t">${esc(a.texto)}</div><span class="chip ${esc(a.grav)}">${esc(a.grav)}</span><span class="chip">${esc(a.cat)}</span><span class="chip">${esc(a.status)}</span><div class="m">${esc(a.desc || '')} ${a.acao ? '· Ação: ' + esc(a.acao) : ''} ${a.resp ? '· ' + esc(a.resp) : ''} ${a.prazo ? '· até ' + fData(a.prazo) : ''}</div></div>`).join('');
   if (r.obs) h += `<p>Observações: ${esc(r.obs)}</p>`;
-  h += `<div style="text-align:right;margin-top:14px"><button class="btn d" data-del="1">Excluir registro</button></div>`;
+  h += `<div style="display:flex;gap:8px;justify-content:end;flex-wrap:wrap;margin-top:14px"><button class="btn p" data-ed="1">Editar registro</button><button class="btn d" data-del="1">Cancelar registro</button></div>`;
   modal(r.formTitulo || 'Registro', h, async b => {
     b.onclick = async e => {
-      const x = e.target.closest('[data-pdf],[data-del]'); if (!x) return;
+      const x = e.target.closest('[data-pdf],[data-del],[data-ed]'); if (!x) return;
       if (x.dataset.pdf) return baixarPDF([r], nomeArq(r), x.dataset.pdf === '1', x);
-      if (await ask('Excluir este registro, os desvios e a lista de fotos dele? As fotos continuam no Drive.', 'Excluir')) { try { await del('registros', r.id); toast('Registro excluído'); pinta() } catch (er) { toast(er.message) } }
+      if (x.dataset.ed) return editarRegAdm(r.id);
+      cancelarRegAdm(r);
     };
     for (const el of $$('#thumbs .ph', b)) { try { const by = await fotoBytes(el.dataset.f); const u = URL.createObjectURL(new Blob([by], { type: 'image/jpeg' })); el.innerHTML = `<img src="${u}" alt="">` } catch (e) { el.textContent = '—' } }
+  });
+}
+
+/* ---------- edição e cancelamento pela coordenação ---------- */
+function cancelarRegAdm(r) {
+  modal('Cancelar registro', `<p>O registro <b>${esc(r.formTitulo)}</b> de ${esc(nCol(r.colaboradorId))}, ${fData(r.data)}, sai das metas e do plano de ação. Ele fica guardado na aba “Cancelados” da planilha, e as fotos continuam no Drive.</p><label class="f">Motivo<textarea id="motAdm" placeholder="Ex.: registro duplicado"></textarea></label><div style="display:flex;gap:10px;justify-content:end;margin-top:12px"><button class="btn" data-x>Voltar</button><button class="btn d" id="okAdm">Cancelar registro</button></div>`, b => {
+    $('#okAdm', b).onclick = async ev => { ev.target.disabled = true; try { await aapi('admin_excluir', { registroId: r.id, motivo: $('#motAdm', b).value.trim() }); S.regs = S.regs.filter(x => x.id !== r.id); closeM(); toast('Registro cancelado'); pinta() } catch (er) { ev.target.disabled = false; toast(er.message, 6000) } };
+  });
+}
+let ER = null;
+function editarRegAdm(id) {
+  const r0 = by(S.regs, id); if (!r0) return; ER = JSON.parse(JSON.stringify(r0)); ER.achados = ER.achados || [];
+  const ov = modal('Editar registro', '<div id="erB"></div>'); drawER($('#erB', ov));
+}
+function drawER(b) {
+  const r = ER, f = fm(r.formId) || { itens: [], tipos: [], problemas: [] }, achI = {}; r.achados.forEach(a => { if (a.itemId) achI[a.itemId] = a });
+  const catOpts = sel => opts(S.cats.map(c => [c, c]), sel || '');
+  const campos = (a, k) => `<div class="fs" style="margin:8px 0 0"><label class="f">Gravidade<select data-er="${k}|grav">${opts(GRAV.map(g => [g, g]), a.grav || 'Média')}</select></label><label class="f">Categoria de risco<select data-er="${k}|cat">${catOpts(a.cat)}</select></label>
+    <label class="f">Descrição<input data-er="${k}|desc" value="${esc(a.desc || '')}"></label><label class="f">Ação corretiva<input data-er="${k}|acao" value="${esc(a.acao || '')}"></label>
+    <label class="f">Responsável<input data-er="${k}|resp" value="${esc(a.resp || '')}"></label><label class="f">Prazo<input type="date" data-er="${k}|prazo" value="${esc(a.prazo || '')}"></label>
+    <label class="f">Situação<select data-er="${k}|status">${opts(STAT.map(x => [x, x]), a.status || 'Aberta')}</select></label></div>`;
+  let corpo = '';
+  if (r.tipo === 'checklist') {
+    let g = null;
+    corpo = f.itens.map((it, i) => { const v = (r.respostas || {})[it.id] || ''; let h = ''; if (it.grupo !== g) { g = it.grupo; h = g ? `<div class="gh" style="font-size:16px">${esc(g)}</div>` : '' }
+      return h + `<div class="card" style="${v === 'NC' ? 'border-left:5px solid var(--bad)' : ''}"><div style="display:flex;gap:10px;align-items:flex-start"><span style="color:var(--mut);width:22px;flex:none">${i + 1}</span><span style="flex:1">${esc(it.texto)}</span><select data-er="resp|${esc(it.id)}" style="width:140px;flex:none">${opts([['C', 'Atende'], ['NC', 'Não atende'], ['NA', 'N/A']], v, 'Sem resposta')}</select></div>${v === 'NC' && achI[it.id] ? campos(achI[it.id], 'i|' + it.id) : ''}</div>` }).join('');
+  } else if (r.tipo === 'relato') {
+    const rl = r.relato = r.relato || {}, prob = (f.problemas || []).includes(rl.tipo), a = r.achados[0];
+    corpo = `<div class="fs"><label class="f">Tipo<select data-er="rel|tipo">${opts((f.tipos || []).map(t => [t, t]), rl.tipo || '')}</select></label><label class="f">Local<input data-er="rel|local" value="${esc(rl.local || '')}"></label><label class="f">Equipamento<input data-er="rel|equip" value="${esc(rl.equip || '')}"></label></div>
+     <label class="f">Descrição<textarea data-er="rel|desc">${esc(rl.desc || '')}</textarea></label><label class="f" style="margin-top:8px">Causa<textarea data-er="rel|causa">${esc(rl.causa || '')}</textarea></label>${prob && a ? '<h3 style="font-size:18px;margin:12px 0 0">Plano de ação</h3>' + campos(a, 'a|0') : ''}`;
+  } else {
+    corpo = `<div class="fs"><label class="f">Tema / pauta<input data-er="f|tema" value="${esc(r.tema || '')}"></label><label class="f">Equipe<input data-er="f|equipe" value="${esc(r.equipe || '')}"></label><label class="f">Nº de participantes<input type="number" min="0" data-er="f|participantes" value="${esc(r.participantes || '')}"></label></div>
+     <h3 style="font-size:18px;margin:12px 0 4px">Desvios observados</h3>${r.achados.map((a, i) => `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>Desvio ${i + 1}</b><button class="btn s d" data-erx="rm|${i}">Remover</button></div>${campos(a, 'a|' + i)}</div>`).join('') || '<p style="color:var(--mut)">Nenhum desvio.</p>'}<button class="btn s" data-erx="add|0">Adicionar desvio</button>`;
+  }
+  b.innerHTML = `<p style="color:var(--mut);margin-top:0">${esc(r.formTitulo)} · ${esc(nCol(r.colaboradorId))}. A meta e o formulário não mudam. A alteração fica marcada como “editado pela coordenação”.</p>
+   <div class="fs"><label class="f">Data<input type="date" data-er="f|data" value="${esc(r.data || '')}"></label><label class="f">Projeto<input data-er="f|projeto" value="${esc(r.projeto || '')}"></label>
+   <label class="f">Frente de serviço / setor<input data-er="f|setor" value="${esc(r.setor || '')}"></label><label class="f">Responsável pela frente / setor<input data-er="f|respSetor" value="${esc(r.respSetor || '')}"></label>
+   ${f.campoExtra ? `<label class="f">${esc(f.campoExtra)}<input data-er="f|extra" value="${esc(r.extra || '')}"></label>` : ''}</div>${corpo}
+   <label class="f" style="margin-top:10px">Observações<textarea data-er="f|obs">${esc(r.obs || '')}</textarea></label>
+   <div style="display:flex;gap:10px;justify-content:end;margin-top:14px;position:sticky;bottom:-20px;background:var(--card);padding:10px 0"><button class="btn" data-x>Descartar</button><button class="btn p" data-erx="save|0">Salvar alterações</button></div>`;
+  b.onchange = b.oninput = e => {
+    const t = e.target, k = t.dataset.er; if (!k) return; const p = k.split('|');
+    if (p[0] === 'f') r[p[1]] = t.value;
+    else if (p[0] === 'rel') { r.relato[p[1]] = t.value; if (p[1] === 'tipo' && e.type === 'change') { if ((f.problemas || []).includes(t.value)) { if (!r.achados[0]) r.achados = [{ id: uid('a'), texto: r.relato.desc || t.value, grupo: t.value, cat: 'Outros', grav: 'Média', status: 'Aberta' }] } else r.achados = []; drawER(b) } }
+    else if (p[0] === 'resp' && e.type === 'change') {
+      r.respostas = r.respostas || {}; if (t.value) r.respostas[p[1]] = t.value; else delete r.respostas[p[1]];
+      if (t.value === 'NC' && !achI[p[1]]) { const it = f.itens.find(x => x.id === p[1]); r.achados.push({ id: uid('a'), itemId: it.id, texto: it.texto, grupo: it.grupo || '', cat: it.cat || f.cat || 'Outros', grav: 'Média', status: 'Aberta' }) }
+      if (t.value !== 'NC') r.achados = r.achados.filter(a => a.itemId !== p[1]);
+      drawER(b);
+    }
+    else if (p[0] === 'i') { const a = achI[p[1]]; if (a) a[p[2]] = t.value }
+    else if (p[0] === 'a') { const a = r.achados[+p[1]]; if (a) { a[p[2]] = t.value; if (p[2] === 'desc' && r.tipo !== 'checklist') a.texto = t.value.slice(0, 140) } }
+  };
+  b.onclick = async e => {
+    const x = e.target.closest('[data-erx]'); if (!x) return; const [op, i] = x.dataset.erx.split('|');
+    if (op === 'rm') { r.achados.splice(+i, 1); drawER(b) }
+    else if (op === 'add') { r.achados.push({ id: uid('a'), texto: '', grupo: 'Desvio livre', cat: 'Outros', grav: 'Média', status: 'Aberta' }); drawER(b) }
+    else if (op === 'save') {
+      if (!String(r.setor || '').trim()) return toast('Informe a frente de serviço / setor.');
+      if (r.tipo === 'atividade') r.achados = r.achados.filter(a => (a.desc || '').trim()).map(a => ({ ...a, texto: (a.texto || a.desc).slice(0, 140) }));
+      if (r.tipo === 'relato' && r.achados[0]) r.achados[0].texto = (r.relato.desc || r.relato.tipo || '').slice(0, 140);
+      x.disabled = true;
+      try { const j = await aapi('admin_editar', { registro: r }); const i2 = S.regs.findIndex(q => q.id === r.id); S.regs[i2] = { ...r, ...j.registro }; closeM(); toast('Registro atualizado'); pinta(); verReg(r.id) }
+      catch (er) { x.disabled = false; toast(er.message, 6000) }
+    }
+  };
+}
+function editarAcao(rid, aid) {
+  const r = by(S.regs, rid), a = r && (r.achados || []).find(x => x.id === aid); if (!a) return;
+  modal('Editar ação', `<p style="margin-top:0"><b>${esc(a.texto)}</b><br><span style="color:var(--mut)">${esc(nCol(r.colaboradorId))} · ${esc(r.formTitulo)} · ${fData(r.data)}</span></p>
+   <div class="fs"><label class="f">Ação corretiva<input id="eaA" value="${esc(a.acao || '')}"></label><label class="f">Responsável<input id="eaR" value="${esc(a.resp || '')}"></label>
+   <label class="f">Prazo<input id="eaP" type="date" value="${esc(a.prazo || '')}"></label><label class="f">Situação<select id="eaS">${opts(STAT.map(x => [x, x]), a.status || 'Aberta')}</select></label></div>
+   <div style="display:flex;gap:10px;justify-content:end"><button class="btn" data-x>Voltar</button><button class="btn p" id="eaOk">Salvar</button></div>`, b => {
+    $('#eaOk', b).onclick = async ev => {
+      const v = { acaoCorretiva: $('#eaA', b).value.trim(), responsavel: $('#eaR', b).value.trim(), prazo: $('#eaP', b).value, status: $('#eaS', b).value };
+      ev.target.disabled = true;
+      try { await aapi('admin_status', { desvioId: aid, ...v }); Object.assign(a, { acao: v.acaoCorretiva, resp: v.responsavel, prazo: v.prazo, status: v.status }); closeM(); toast('Ação atualizada'); pinta() }
+      catch (er) { ev.target.disabled = false; toast(er.message, 6000) }
+    };
   });
 }
 
@@ -364,6 +444,7 @@ document.addEventListener('click', async e => {
   if (a === 'recarregar') return ocupado(async () => { await carregar(); pinta(); toast('Dados atualizados') });
   if (a === 'acTab') { S.acTab = v; pinta(); return }
   if (a === 'ver') { e.preventDefault(); verReg(b.dataset.r); return }
+  if (a === 'edAcao') { e.preventDefault(); editarAcao(b.dataset.r, b.dataset.a); return }
   if (a === 'limparAc') { Object.assign(S, { acSt: 'pend', acCat: '', acFun: '', acCol: '', acForm: '', acMes: '', acBusca: '' }); pinta(); return }
   if (a === 'xlsxAc') return ocupado(async () => { const A = S._acLista || []; const L = [['Data', 'Quem registrou', 'Função', 'Meta', 'Formulário', 'Setor', 'Grupo', 'Item não conforme', 'Categoria de risco', 'Gravidade', 'Descrição', 'Ação', 'Responsável', 'Prazo', 'Situação'], ...A.map(x => [x.r.data, nCol(x.r.colaboradorId), nFun(x.r.funcaoId), nMeta(x.r.metaId), x.r.formTitulo, x.r.setor || '', x.grupo || '', x.texto, x.cat, x.grav, x.desc || '', x.acao || '', x.resp || '', x.prazo || '', x.status || 'Aberta'])]; baixarBlob(`SSMA - nao conformidades - ${hoje()}.xlsx`, await xlsx([{ nome: 'Não conformidades', linhas: L, larg: [11, 28, 26, 28, 28, 20, 16, 60, 24, 10, 40, 36, 20, 11, 14] }])) });
   if (a === 'adm') { S.adm = v; pinta(); return }
