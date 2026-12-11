@@ -21,7 +21,7 @@ async function aapi(acao, d = {}) { try { return await api(acao, { token: S.toke
 async function carregar() {
   V.innerHTML = '<p class="empty">Carregando os dados da planilha…</p>';
   const d = await aapi('admin_dados');
-  Object.assign(S, { cats: d.cats, funcoes: d.funcoes, colaboradores: d.colaboradores, formularios: d.formularios, metas: d.metas, regs: d.registros, fotos: d.fotos, avisos: d.avisos, push: d.push, alertas: d.alertas, projeto: d.projeto, planilha: d.planilha, pasta: d.pasta, vapid: d.vapid, carregado: true });
+  Object.assign(S, { cats: d.cats, funcoes: d.funcoes, colaboradores: d.colaboradores, formularios: d.formularios, metas: d.metas, regs: d.registros, fotos: d.fotos, avisos: d.avisos, push: d.push, alertas: d.alertas, edicaoDias: d.edicaoDias, projeto: d.projeto, planilha: d.planilha, pasta: d.pasta, vapid: d.vapid, carregado: true });
 }
 async function salvarLista(col) {
   try { const r = await aapi('admin_salvar', { entidade: col, lista: S[col] }); if (r.colaboradores) S.colaboradores = r.colaboradores; return true } catch (e) { toast('Não foi possível salvar: ' + e.message, 6000); throw e }
@@ -148,7 +148,7 @@ function vAcoes(){const hj=hoje();
       <label class="f">Situação<select data-act="st" data-r="${esc(a.r.id)}" data-a="${esc(a.id)}">${opts(STAT.map(s=>[s,s]),a.status||'Aberta')}</select></label></div>`}).join('')||'<p class="empty">Nenhuma não conformidade com esses filtros.</p>'}${A.length>200?'<p class="empty">Mostrando as 200 primeiras; o Excel traz todas.</p>':''}`}
   const R=S.regs.filter(r=>(r.data||'').startsWith(S.hMes)&&(!S.hCol||r.colaboradorId===S.hCol)).sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0));
   return tabsAc()+`<div class="bar1"><h2>${R.length} registros em ${fMes(S.hMes)}</h2><label class="f">Mês<input type="month" id="hMes" value="${esc(S.hMes)}"></label><label class="f">Pessoa<select id="hCol">${opts(colOrd().map(c=>[c.id,c.nome]),S.hCol,'Todos')}</select></label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" data-act="pdfLista" ${R.length?'':'disabled'}>PDF dos registros listados</button><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="pdfFotos" checked style="width:20px;min-height:20px">com fotos</label></div></div>
-   <div class="pn" style="padding:4px 10px"><table class="lst stack"><thead><tr><th>Data</th><th>Formulário</th><th>Colaborador</th><th>Setor</th><th>Desvios</th></tr></thead><tbody>${R.map(r=>`<tr data-act="ver" data-r="${esc(r.id)}"><td>${fData(r.data)}</td><td>${esc(r.formTitulo)}${r.exemplo?' <span class="chip">exemplo</span>':''}</td><td>${esc(nCol(r.colaboradorId))}</td><td>${esc(r.setor||'—')}</td><td>${(r.achados||[]).length||''}</td></tr>`).join('')}</tbody></table>${R.length?'':'<p class="empty">Nenhum registro.</p>'}</div>`}
+   <div class="pn" style="padding:4px 10px"><table class="lst stack"><thead><tr><th>Data</th><th>Formulário</th><th>Colaborador</th><th>Setor</th><th>Desvios</th></tr></thead><tbody>${R.map(r=>`<tr data-act="ver" data-r="${esc(r.id)}"><td>${fData(r.data)}</td><td>${esc(r.formTitulo)}${r.exemplo?' <span class="chip">exemplo</span>':''}${r.editadoEm?' <span class="chip">editado</span>':''}</td><td>${esc(nCol(r.colaboradorId))}</td><td>${esc(r.setor||'—')}</td><td>${(r.achados||[]).length||''}</td></tr>`).join('')}</tbody></table>${R.length?'':'<p class="empty">Nenhum registro.</p>'}</div>`}
 const tabsAc=()=>`<div class="tabs">${[['plano','Não conformidades e plano de ação'],['hist','Histórico de registros']].map(([k,l])=>`<button data-act="acTab" data-v="${k}" class="${S.acTab===k?'on':''}">${l}</button>`).join('')}</div>`;
 
 
@@ -160,7 +160,7 @@ async function fotoBytes(fileId) {
 }
 const ctxPDF = comFotos => ({
   forms: fm, projeto: S.projeto, nomeCol: nCol, funcaoCol: id => nFun(by(S.colaboradores, id)?.funcaoId), chapaCol: id => by(S.colaboradores, id)?.chapa || '',
-  assinatura: async r => { const a = S.fotos.find(f => f.registroId === r.id && f.desvioId === 'ASSINATURA'); return a ? fotoBytes(a.fileId).catch(() => null) : null },
+  assinatura: async r => { const a = S.fotos.filter(f => f.registroId === r.id && f.desvioId === 'ASSINATURA').pop(); return a ? fotoBytes(a.fileId).catch(() => null) : null },
   fotos: async r => { if (!comFotos) return []; const out = []; for (const f of fotosReg(r.id)) { try { out.push({ desvioId: f.desvioId, arquivo: f.arquivo, bytes: await fotoBytes(f.fileId) }) } catch (e) { } } return out }
 });
 function baixarBlob(nome, blob) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000) }
@@ -174,7 +174,7 @@ async function baixarPDF(regs, nome, comFotos = true, btn) {
 const nomeArq = r => `${r.data} - ${nCol(r.colaboradorId).split(' ').filter((_, i, a) => i === 0 || i === a.length - 1).join(' ')} - ${r.formTitulo}.pdf`.replace(/[\\/:*?"<>|]/g, '-');
 function verReg(id) {
   const r = by(S.regs, id); if (!r) return; const f = fm(r.formId);
-  let h = `<p style="color:var(--mut);margin-top:0">${esc(nCol(r.colaboradorId))} · ${esc(nFun(r.funcaoId))} · ${fData(r.data)} · ${esc(r.setor || 'sem setor')}${r.respSetor ? ' · resp. ' + esc(r.respSetor) : ''}${r.enviadoEm ? ' · enviado ' + fData(r.enviadoEm) + ' ' + String(r.enviadoEm).slice(11, 16) : ''}</p>
+  let h = `<p style="color:var(--mut);margin-top:0">${esc(nCol(r.colaboradorId))} · ${esc(nFun(r.funcaoId))} · ${fData(r.data)} · ${esc(r.setor || 'sem setor')}${r.respSetor ? ' · resp. ' + esc(r.respSetor) : ''}${r.enviadoEm ? ' · enviado ' + fData(r.enviadoEm) + ' ' + String(r.enviadoEm).slice(11, 16) : ''}${r.editadoEm ? ' · <b>editado pelo supervisor em ' + fData(r.editadoEm) + ' ' + String(r.editadoEm).slice(11, 16) + '</b>' : ''}</p>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn p" data-pdf="1">Baixar PDF</button><button class="btn" data-pdf="0">PDF sem fotos</button></div>`;
   const F = fotosReg(r.id); if (F.length) h += `<div class="fotos" id="thumbs">${F.map(x => `<div class="ph" data-f="${esc(x.fileId)}" title="${esc(x.arquivo)}"></div>`).join('')}</div><p style="font-size:12px;color:var(--mut)">${F.length} foto(s) no Drive.</p>`;
   if (r.tipo === 'checklist' && f) { const L = { C: 'Atende', NC: 'Não atende', NA: 'N/A' }; h += `<table class="lst"><tbody>${f.itens.map((it, i) => { const v = (r.respostas || {})[it.id]; return `<tr><td style="width:28px;color:var(--mut)">${i + 1}</td><td>${esc(it.texto)}</td><td style="white-space:nowrap;font-weight:700;color:${v === 'NC' ? 'var(--bad)' : v === 'C' ? 'var(--ok)' : 'var(--mut)'}">${L[v] || '—'}</td></tr>` }).join('')}</tbody></table>` }
@@ -244,6 +244,8 @@ function vAdmin() {
   }
   return t + `<section class="pn" style="max-width:820px"><h3>Sistema</h3>
    <label class="f" style="max-width:420px">Nome do projeto (aparece nos formulários e no PDF)<input id="projNome" value="${esc(S.projeto)}"></label><button class="btn" data-act="saveProj" style="margin-top:8px">Salvar nome do projeto</button>
+   <h3 style="font-size:20px;margin:18px 0 6px">Edição pelos supervisores</h3><p style="font-size:14px;color:var(--mut);margin-top:0">Por quantos dias depois do envio o supervisor pode corrigir um registro dele. Use 0 para não permitir edição. Registros editados aparecem marcados como “editado”.</p>
+   <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="f" style="max-width:200px">Dias para editar<input id="edDias" type="number" min="0" max="365" inputmode="numeric" value="${esc(S.edicaoDias ?? 30)}"></label><button class="btn" data-act="saveEd">Salvar</button></div>
    <h3 style="font-size:20px;margin:18px 0 6px">Onde ficam os dados</h3><p><a href="${esc(S.planilha)}" target="_blank" rel="noopener">Abrir a planilha de dados</a> · <a href="${esc(S.pasta)}" target="_blank" rel="noopener">Abrir a pasta de fotos no Drive</a></p>
    <p style="font-size:14px;color:var(--mut)">A senha da administração fica no Apps Script, em Configurações do projeto › Propriedades do script › ADMIN_PASSWORD. Ao trocar, todos os acessos de administração precisam entrar de novo.</p>
    <h3 style="font-size:20px;margin:18px 0 6px">Exportar tudo</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="xlsxTudo">Planilha Excel com todos os registros e desvios</button></div>
@@ -320,8 +322,8 @@ async function xlsx(abas) {
 }
 function abasExport(regs) {
   const A = flat(regs);
-  const R = [['Data', 'Pessoa', 'Função', 'Meta', 'Formulário', 'Projeto', 'Setor', 'Resp. setor', 'Atende', 'Não atende', 'N/A', 'Desvios', 'Fotos', 'Tema', 'Participantes', 'Tipo de relato', 'Observações', 'Enviado em'],
-    ...regs.map(r => { const v = Object.values(r.respostas || {}); return [r.data, nCol(r.colaboradorId), nFun(r.funcaoId), nMeta(r.metaId), r.formTitulo, r.projeto || '', r.setor || '', r.respSetor || '', v.filter(x => x === 'C').length, v.filter(x => x === 'NC').length, v.filter(x => x === 'NA').length, (r.achados || []).length, fotosReg(r.id).length, r.tema || '', r.participantes || '', r.relato?.tipo || '', r.obs || '', String(r.enviadoEm || '').replace('T', ' ')] })];
+  const R = [['Data', 'Pessoa', 'Função', 'Meta', 'Formulário', 'Projeto', 'Setor', 'Resp. setor', 'Atende', 'Não atende', 'N/A', 'Desvios', 'Fotos', 'Tema', 'Participantes', 'Tipo de relato', 'Observações', 'Enviado em', 'Editado em'],
+    ...regs.map(r => { const v = Object.values(r.respostas || {}); return [r.data, nCol(r.colaboradorId), nFun(r.funcaoId), nMeta(r.metaId), r.formTitulo, r.projeto || '', r.setor || '', r.respSetor || '', v.filter(x => x === 'C').length, v.filter(x => x === 'NC').length, v.filter(x => x === 'NA').length, (r.achados || []).length, fotosReg(r.id).length, r.tema || '', r.participantes || '', r.relato?.tipo || '', r.obs || '', String(r.enviadoEm || '').replace('T', ' '), String(r.editadoEm || '').replace('T', ' ')] })];
   const D = [['Data', 'Pessoa', 'Função', 'Meta', 'Formulário', 'Setor', 'Grupo', 'Item / desvio', 'Categoria de risco', 'Gravidade', 'Descrição', 'Ação', 'Responsável', 'Prazo', 'Situação', 'Fotos (links)'],
     ...A.map(a => [a.r.data, nCol(a.r.colaboradorId), nFun(a.r.funcaoId), nMeta(a.r.metaId), a.r.formTitulo, a.r.setor || '', a.grupo || '', a.texto, a.cat, a.grav, a.desc || '', a.acao || '', a.resp || '', a.prazo || '', a.status || 'Aberta', S.fotos.filter(f => f.desvioId === a.id).map(f => f.link).join(' ')])];
   const M = metasOrd(), rows = aderRows(S.mes);
@@ -379,6 +381,7 @@ document.addEventListener('click', async e => {
   if (a === 'saveAlertas') return ocupado(async () => { const al = { ...S.alertas, ativo: $('#alAtivo').checked, hora: +$('#alHora').value, regra: $('#alRegra').value, ultimoDia: $('#alUlt').checked, acoesVencidas: $('#alVenc').checked, push: $('#alPush').checked, email: $('#alEmail').checked, resumoAdmin: $('#alRes').checked, emailAdmin: $('#alMail').value.trim() }; await salvarCfg({ alertas: al }); toast('Alertas salvos') });
   if (a === 'rodarAlertas') { if (await ask('Enviar agora os alertas para quem está com metas atrasadas?', 'Enviar')) return ocupado(async () => { const r = await aapi('admin_rodar_alertas'); toast(`${r.alertados} pessoa(s) alertada(s).`); await carregar(); pinta() }); return }
   if (a === 'saveProj') return ocupado(async () => { await salvarCfg({ projeto: $('#projNome').value.trim() }); toast('Projeto salvo') });
+  if (a === 'saveEd') { const n = Math.max(0, Math.min(365, parseInt($('#edDias').value, 10) || 0)); return ocupado(async () => { await salvarCfg({ edicaoDias: n }); toast(n ? `Supervisores podem editar até ${n} dias depois do envio.` : 'Edição pelos supervisores desligada.') }) }
   if (a === 'sairAdm') { S.token = null; LS.del('admTok'); pinta(); return }
   if (a === 'enviarAviso') {
     const t = $('#avT').value.trim(), x = $('#avX').value.trim(), tipo = $('#avP').value, ids = $$('[data-avid]:checked').map(i => i.value);

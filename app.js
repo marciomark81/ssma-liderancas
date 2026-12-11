@@ -91,7 +91,7 @@ function vHome() {
   const late = new Set(s.atrasos.map(a => a.metaId));
   return barraStatus() + (s.atrasos.length ? `<div class="note bad"><b>Atenção:</b> ${s.atrasos.length === 1 ? 'uma meta está' : s.atrasos.length + ' metas estão'} abaixo do esperado até hoje: ${s.atrasos.map(a => esc(a.meta) + ` (${a.real} de ${a.esperado})`).join('; ')}.</div>` : '')
     + (s.vencidas.length ? `<div class="note bad"><div class="r"><span><b>${s.vencidas.length}</b> ${s.vencidas.length === 1 ? 'ação vencida' : 'ações vencidas'} no plano de ação.</span><button class="btn s" data-act="ir" data-v="acoes">Ver</button></div></div>` : '')
-    + `<div class="form"><button class="btn p big" data-act="novo">+ Novo registro</button>
+    + `<div class="form"><button class="btn p big" data-act="novo">+ Novo registro</button><button class="btn big" data-act="meus" style="margin-top:10px">Meus registros (${todosMeus().length})</button>
     <div class="bar1" style="margin:22px 0 10px"><h2>Minhas metas de ${MESES_L[+mes.slice(5) - 1]}</h2><span class="num" style="font-size:30px">${tot.p ? P(tot.r / tot.p) : '—'}</span></div>
     ${mine.map(m => { const a = alvo(m.id), r = c[m.id] || 0; return `<button class="meta ${r >= a ? 'done' : late.has(m.id) ? 'late' : ''}" data-act="novo" data-v="${esc(m.id)}"><span>${esc(m.titulo)}</span><b>${r} de ${a}</b><span class="ht"><i class="${r >= a ? 'ok' : late.has(m.id) ? 'bad' : ''}" style="width:${Math.min(1, r / a) * 100}%"></i></span></button>` }).join('') || '<p class="empty">Você não tem metas cadastradas. Fale com a coordenação de SSMA.</p>'}
     <div class="bar1" style="margin:22px 0 10px"><h2>Plano de ação</h2><button class="btn s" data-act="ir" data-v="acoes">Ver tudo (${d.length})</button></div>
@@ -107,6 +107,63 @@ function vAcoes() { const d = meusDesvios().sort((a, b) => (a.prazo || '9').loca
 function vAvisos() {
   const L = [...(A.meus?.avisos || [])].reverse(); A.lidos = [...new Set([...A.lidos, ...L.map(a => a.id)])].slice(-300); LS.set('lidos', A.lidos);
   return `<div class="form"><button class="btn s" data-act="ir" data-v="home">‹ Início</button><h2 style="font-size:34px;margin:12px 0">Avisos</h2>${L.map(a => `<div class="card"><div class="t">${esc(a.titulo)}</div><div class="m">${fData(a.data)} ${String(a.data).slice(11, 16)}${a.tipo === 'alerta' ? ' · alerta automático' : ''}</div><p style="white-space:pre-line;margin:6px 0 0">${esc(a.texto)}</p></div>`).join('') || '<p class="empty">Nenhum aviso nos últimos 45 dias.</p>'}</div>`
+}
+
+/* ---------- meus registros ---------- */
+function todosMeus() {
+  const srv = (A.meus?.registros || []), ids = new Set(srv.map(r => r.id)), ok = new Set(A.meus?.ids || []);
+  const loc = A.locais.filter(r => r.colab === A.user?.id && !ids.has(r.id) && !ok.has(r.id) && r.formId).map(r => ({ ...r, local: true }));
+  return [...loc, ...srv].sort((a, b) => String(b.data).localeCompare(String(a.data)) || (b.criado || 0) - (a.criado || 0));
+}
+const diasEdicao = () => { const v = A.meus?.edicaoDias ?? A.init?.edicaoDias; return v === undefined || v === null ? 30 : +v };
+function podeEditar(r) {
+  if (r.local) return true; const dias = diasEdicao(); if (!(dias > 0)) return false;
+  const d = new Date(Date.now() - dias * 864e5), lim = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  return String(r.enviadoEm || '').slice(0, 10) >= lim;
+}
+function vMeus() {
+  const L = todosMeus(), g = new Map();
+  for (const r of L) { const m = String(r.data).slice(0, 7); if (!g.has(m)) g.set(m, []); g.get(m).push(r) }
+  const dias = diasEdicao();
+  return barraStatus() + `<div class="form"><button class="btn s" data-act="ir" data-v="home">‹ Início</button><h2 style="font-size:34px;margin:12px 0 4px">Meus registros</h2>
+   <p style="color:var(--mut);margin:0 0 12px">Tudo o que você enviou nos últimos 3 meses. Toque para ver os detalhes${dias > 0 ? ` ou corrigir (até ${dias} dias depois do envio)` : ''}.</p>
+   ${[...g].map(([m, rs]) => `<div class="gh">${MESES_L[+m.slice(5) - 1]} de ${m.slice(0, 4)} · ${rs.length}</div>` + rs.map(r => { const nc = (r.achados || []).length, ab = (r.achados || []).filter(a => a.status !== 'Fechada').length;
+     return `<button class="meta" data-act="verReg" data-v="${esc(r.id)}"><span><b style="font-family:inherit;font-size:16px;white-space:normal">${esc(r.formTitulo || 'Registro')}</b><br><small style="color:var(--mut)">${fData(r.data)} · ${esc(r.setor || 'sem setor')}</small></span>
+       <span style="text-align:right;font-size:13px">${r.local ? '<span class="chip Média">aguardando envio</span>' : ''}${r.editadoEm ? '<span class="chip">editado</span>' : ''}${nc ? `<span class="chip ${ab ? 'Alta' : 'ok'}">${nc} desvio${nc > 1 ? 's' : ''}</span>` : '<span class="chip ok">sem desvios</span>'}</span></button>` }).join('')).join('') || '<p class="empty">Nenhum registro enviado nos últimos 3 meses.</p>'}</div>`;
+}
+function vVer() {
+  const r = todosMeus().find(x => x.id === A.regSel); if (!r) return `<div class="form"><button class="btn s" data-act="meus">‹ Meus registros</button><p class="empty">Registro não encontrado.</p></div>`;
+  const f = fm(r.formId), m = by(A.init.metas, r.metaId), achI = {}; for (const a of r.achados || []) if (a.itemId) achI[a.itemId] = a;
+  const L = { C: ['Atende', 'var(--ok)'], NC: ['Não atende', 'var(--bad)'], NA: ['N/A', 'var(--mut)'] };
+  const desv = (a, semDesc) => `<div class="acf" style="margin-top:8px;padding-top:8px"><div><span class="chip ${esc(a.grav)}">${esc(a.grav || 'Média')}</span><span class="chip">${esc(a.cat || '')}</span><span class="chip ${a.status === 'Fechada' ? 'ok' : ''}">${esc(a.status || 'Aberta')}</span></div>${a.desc && !semDesc ? `<div>${esc(a.desc)}</div>` : ''}<div class="m" style="font-size:13px;color:var(--mut)">Ação: ${esc(a.acao || '—')} · Resp.: ${esc(a.resp || '—')} · Prazo: ${fData(a.prazo)}</div></div>`;
+  let corpo = '';
+  if (r.tipo === 'checklist' && f) { let g = null; corpo = f.itens.map((it, i) => { const v = (r.respostas || {})[it.id], l = L[v] || ['Sem resposta', 'var(--mut)']; let h = ''; if (it.grupo !== g) { g = it.grupo; h = g ? `<div class="gh">${esc(g)}</div>` : '' }
+    return h + `<div class="q ${v === 'NC' ? 'nc' : v === 'C' ? 'cc' : ''}"><p style="margin:0"><span class="n">${i + 1}</span><span style="flex:1">${esc(it.texto)}</span><b style="color:${l[1]};white-space:nowrap">${l[0]}</b></p>${v === 'NC' && achI[it.id] ? desv(achI[it.id]) : ''}</div>` }).join('') }
+  else if (r.relato) corpo = `<div class="q"><p style="margin:0 0 6px"><b>${esc(r.relato.tipo)}</b></p>${r.relato.local ? `<div>Local: ${esc(r.relato.local)}</div>` : ''}${r.relato.equip ? `<div>Equipamento: ${esc(r.relato.equip)}</div>` : ''}<div style="margin-top:6px">${esc(r.relato.desc || '')}</div>${r.relato.causa ? `<div style="margin-top:6px">Causa: ${esc(r.relato.causa)}</div>` : ''}${(r.achados || [])[0] ? desv(r.achados[0], true) : ''}</div>`;
+  else corpo = `<div class="q"><div>Tema: <b>${esc(r.tema || '—')}</b></div><div>Equipe: ${esc(r.equipe || '—')} · ${r.participantes || 0} participantes</div></div>` + ((r.achados || []).length ? `<div class="gh">Desvios observados</div>` + r.achados.map(a => `<div class="q nc"><b>${esc(a.texto)}</b>${desv(a)}</div>`).join('') : '');
+  const F = r.fotos || [], pode = podeEditar(r);
+  return barraStatus() + `<div class="form"><button class="btn s" data-act="meus">‹ Meus registros</button><h2 style="font-size:32px;margin:12px 0 4px">${esc(r.formTitulo || f?.titulo || 'Registro')}</h2>
+   <p style="color:var(--mut);margin:0 0 10px">${esc(m?.titulo || '')} · ${fData(r.data)} · ${esc(r.setor || 'sem setor')}${r.respSetor ? ' · resp. ' + esc(r.respSetor) : ''}<br>${r.local ? '<b>Aguardando envio</b> (guardado no celular)' : 'Enviado em ' + fData(r.enviadoEm) + ' ' + String(r.enviadoEm || '').slice(11, 16)}${r.editadoEm ? ' · editado ' + (/^\d/.test(r.editadoEm) ? 'em ' + fData(r.editadoEm) + ' ' + String(r.editadoEm).slice(11, 16) : '(' + esc(r.editadoEm) + ')') : ''}</p>
+   ${pode ? `<button class="btn p" data-act="editarReg" data-v="${esc(r.id)}" style="margin-bottom:12px">Editar este registro</button>` : `<div class="note">O prazo para editar este registro terminou. Para corrigir, fale com a coordenação de SSMA.</div>`}
+   ${corpo}${r.obs ? `<div class="q"><b>Observações:</b> ${esc(r.obs)}</div>` : ''}
+   ${F.length ? `<div class="gh">Fotos enviadas (${F.length})</div><div class="fotos" id="minhasFotos">${F.map(x => `<div class="ph" data-f="${esc(x.fileId)}" title="${esc(x.arquivo)}"></div>`).join('')}</div><p style="font-size:12px;color:var(--mut)">${navigator.onLine ? '' : 'As fotos aparecem quando houver internet.'}</p>` : ''}</div>`;
+}
+const _fotos = {};
+async function carregaFotos() {
+  for (const el of $$('#minhasFotos .ph')) {
+    const id = el.dataset.f;
+    try { if (!_fotos[id]) { const j = await api('minha_foto', { ...cred(), fileId: id }); _fotos[id] = 'data:image/jpeg;base64,' + j.base64 } if (el.isConnected) el.innerHTML = `<img src="${_fotos[id]}" alt="">` } catch (e) { if (el.isConnected) el.textContent = '—' }
+  }
+}
+async function editarReg(r) {
+  const d = novoDraft(r.metaId);
+  Object.assign(d, { editId: r.id, criado: r.criado, metaId: r.metaId, formId: r.formId, data: r.data, projeto: r.projeto || '', setor: r.setor || '', respSetor: r.respSetor || '', extra: r.extra || '', obs: r.obs || '', respostas: { ...(r.respostas || {}) }, achIds: {}, achStatus: {} });
+  for (const a of r.achados || []) { d.achStatus[a.id] = a.status || 'Aberta'; if (a.itemId) { d.ach[a.itemId] = { grav: a.grav, desc: a.desc, acao: a.acao, resp: a.resp, prazo: a.prazo, cat: a.cat }; d.achIds['ach|' + a.itemId] = a.id } }
+  if (r.relato) { const a = (r.achados || [])[0] || {}; d.relato = { ...r.relato, cat: a.cat || '', grav: a.grav || 'Média', acao: a.acao || '', resp: a.resp || '', prazo: a.prazo || '' }; if (a.id) d.achIds.rel = a.id }
+  if (r.tipo === 'atividade') { d.tema = r.tema || ''; d.equipe = r.equipe || ''; d.participantes = r.participantes ? String(r.participantes) : ''; d.desvios = (r.achados || []).map(a => ({ _id: a.id, cat: a.cat, grav: a.grav, desc: a.desc || a.texto, acao: a.acao, resp: a.resp, prazo: a.prazo })) }
+  const naFila = (await IDB.all()).filter(x => x.acao === 'foto' && x.dados.registroId === r.id).map(x => x.dados.idx);
+  d.fotoBase = Math.max((r.fotos || []).length, ...naFila, 0);
+  A.draft = d; A.saved = null; A.view = 'reg'; salvaDraft(); pinta(); scrollTo(0, 0);
 }
 
 /* ---------- registrar ---------- */
@@ -126,7 +183,7 @@ function achFields(path, a, cats = true, desc = true) {
   <div><div style="font-size:13px;color:var(--mut);font-weight:600">Fotos (evidência)</div>${fotosHTML(path)}</div></div>`
 }
 function vReg() {
-  if (A.saved) { const s = A.saved; return `<div class="form"><div class="pn" style="border-left:6px solid var(--ok)"><h2 style="font-size:32px">Registro salvo</h2><p>${esc(s.form)} — ${fData(s.data)}. ${s.n ? `<b>${s.n} desvio${s.n > 1 ? 's' : ''}</b> no plano de ação.` : 'Nenhum desvio.'} ${s.f ? s.f + ' foto(s).' : ''}</p><p>${navigator.onLine ? 'Enviando para o servidor…' : '<b>Sem internet:</b> ele está guardado no celular e será enviado sozinho quando houver conexão.'}</p><p>Meta “${esc(s.meta)}”: <b>${s.r} de ${s.p}</b> no mês.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn p" data-act="novo">Novo registro</button><button class="btn" data-act="ir" data-v="home">Início</button></div></div></div>` }
+  if (A.saved) { const s = A.saved; return `<div class="form"><div class="pn" style="border-left:6px solid var(--ok)"><h2 style="font-size:32px">${s.editado ? 'Registro atualizado' : 'Registro salvo'}</h2><p>${esc(s.form)} — ${fData(s.data)}. ${s.n ? `<b>${s.n} desvio${s.n > 1 ? 's' : ''}</b> no plano de ação.` : 'Nenhum desvio.'} ${s.f ? s.f + ' foto(s).' : ''}</p><p>${navigator.onLine ? 'Enviando para o servidor…' : '<b>Sem internet:</b> ele está guardado no celular e será enviado sozinho quando houver conexão.'}</p><p>Meta “${esc(s.meta)}”: <b>${s.r} de ${s.p}</b> no mês.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn p" data-act="novo">Novo registro</button><button class="btn" data-act="verReg" data-v="${esc(s.id)}">Ver o registro</button><button class="btn" data-act="ir" data-v="home">Início</button></div></div></div>` }
   const d = A.draft, M = metasOrd(), mine = M.filter(m => alvo(m.id) > 0), other = M.filter(m => !alvo(m.id));
   const m = by(A.init.metas, d.metaId), fids = (m?.formIds || []).filter(fm);
   if (m && fids.length === 1) d.formId = fids[0]; if (d.formId && !fids.includes(d.formId)) d.formId = '';
@@ -148,9 +205,11 @@ function vReg() {
       <div class="gh">Desvios observados</div>${d.desvios.map((x, i) => `<div class="q nc"><div style="display:flex;justify-content:space-between;align-items:center"><b>Desvio ${i + 1}</b><button class="btn s d" data-act="rmDv" data-i="${i}">Remover</button></div>${achFields('dv|' + i, x)}</div>`).join('') || '<p style="color:var(--mut);margin:4px 0 10px">Nenhum desvio adicionado.</p>'}<button class="btn" data-act="addDv" style="margin-bottom:14px">Adicionar desvio</button>`;
   }
   const ans = f?.tipo === 'checklist' ? Object.keys(d.respostas).length : 0, nNC = f?.tipo === 'checklist' ? Object.values(d.respostas).filter(v => v === 'NC').length : 0;
-  return barraStatus() + `<div class="form"><button class="btn s" data-act="sairReg">‹ Início</button><h2 style="font-size:34px;margin:12px 0">Novo registro</h2>
-  <div class="fs"><label class="f">Meta / atividade<select id="dMeta"><option value="">Selecione</option>${mine.length ? `<optgroup label="Minhas metas">${mine.map(x => `<option value="${esc(x.id)}"${x.id === d.metaId ? ' selected' : ''}>${esc(x.titulo)} (${cont[x.id] || 0} de ${alvo(x.id)})</option>`).join('')}</optgroup>` : ''}${other.length ? `<optgroup label="Outras">${other.map(x => `<option value="${esc(x.id)}"${x.id === d.metaId ? ' selected' : ''}>${esc(x.titulo)}</option>`).join('')}</optgroup>` : ''}</select></label>
-   <label class="f">Formulário<select id="dForm" ${fids.length > 1 ? '' : 'disabled'}>${opts(fids.map(i => [i, fm(i).titulo + (fm(i).codigo ? ' · ' + fm(i).codigo : '')]), d.formId, fids.length ? 'Selecione' : '—')}</select></label>
+  const E = d.editId;
+  return barraStatus() + `<div class="form"><button class="btn s" data-act="sairReg">${E ? '‹ Cancelar edição' : '‹ Início'}</button><h2 style="font-size:34px;margin:12px 0">${E ? 'Editar registro' : 'Novo registro'}</h2>
+  ${E ? `<div class="note info">Você está corrigindo um registro já enviado. A meta e o formulário não mudam. As fotos já enviadas continuam; adicione novas se precisar. Assine de novo só se quiser trocar a assinatura.</div>` : ''}
+  <div class="fs"><label class="f">Meta / atividade<select id="dMeta" ${E ? 'disabled' : ''}><option value="">Selecione</option>${mine.length ? `<optgroup label="Minhas metas">${mine.map(x => `<option value="${esc(x.id)}"${x.id === d.metaId ? ' selected' : ''}>${esc(x.titulo)} (${cont[x.id] || 0} de ${alvo(x.id)})</option>`).join('')}</optgroup>` : ''}${other.length ? `<optgroup label="Outras">${other.map(x => `<option value="${esc(x.id)}"${x.id === d.metaId ? ' selected' : ''}>${esc(x.titulo)}</option>`).join('')}</optgroup>` : ''}</select></label>
+   <label class="f">Formulário<select id="dForm" ${fids.length > 1 && !E ? '' : 'disabled'}>${opts(fids.map(i => [i, fm(i).titulo + (fm(i).codigo ? ' · ' + fm(i).codigo : '')]), d.formId, fids.length ? 'Selecione' : '—')}</select></label>
    <label class="f">Data<input type="date" id="dData" value="${esc(d.data)}" max="${hoje()}"></label>
    <label class="f">Projeto<input data-b="f|projeto" value="${esc(d.projeto)}"></label>
    <label class="f">Frente de serviço / setor<input data-b="f|setor" value="${esc(d.setor)}" list="setores"></label>
@@ -162,7 +221,7 @@ function vReg() {
    ${f.tipo === 'checklist' ? `<div style="margin-top:12px"><div style="font-size:13px;color:var(--mut);font-weight:600">Fotos gerais (opcional)</div>${fotosHTML('geral')}</div>` : ''}
    <div class="gh">Assinatura do responsável pela inspeção</div><canvas class="sig" id="sig" aria-label="Área para assinar com o dedo"></canvas><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span style="font-size:13px;color:var(--mut)">${d.assinatura ? 'Assinado.' : 'Assine com o dedo (opcional).'}</span><button class="btn s" data-act="limpaSig">Limpar</button></div>`
       : '<p class="empty" style="margin-top:12px">Escolha a meta e o formulário para abrir os itens.</p>'}</div>
-  ${f ? `<div class="foot"><div class="pg">${f.tipo === 'checklist' ? `<b>${ans} de ${f.itens.length}</b> respondidos · <b style="color:var(--bad)">${nNC}</b> não atende` : esc(f.titulo)}</div><button class="btn p" data-act="salvar">Salvar</button></div>` : ''}`;
+  ${f ? `<div class="foot"><div class="pg">${f.tipo === 'checklist' ? `<b>${ans} de ${f.itens.length}</b> respondidos · <b style="color:var(--bad)">${nNC}</b> não atende` : esc(f.titulo)}</div><button class="btn p" data-act="salvar">${E ? 'Salvar alterações' : 'Salvar'}</button></div>` : ''}`;
 }
 function montaSig() { const c = $('#sig'); if (!c) return; const p = padAssinatura(c, v => { A.draft.assinatura = v; salvaDraft() }); A._sig = p; if (A.draft.assinatura) { const i = new Image(); i.onload = () => { const r = c.getBoundingClientRect(); c.getContext('2d').drawImage(i, 0, 0, r.width, r.height) }; i.src = A.draft.assinatura } }
 function bindDraft(path, val) { const d = A.draft, p = path.split('|'); if (p[0] === 'f') d[p[1]] = val; else if (p[0] === 'rel') d.relato[p[1]] = val; else if (p[0] === 'ach') (d.ach[p[1]] = d.ach[p[1]] || {})[p[2]] = val; else if (p[0] === 'dv') d.desvios[+p[1]][p[2]] = val; salvaDraft() }
@@ -171,28 +230,35 @@ async function salvar() {
   const d = A.draft, m = by(A.init.metas, d.metaId), f = fm(d.formId);
   if (!m || !f || !d.data) { toast('Escolha a meta, o formulário e a data.'); return }
   if (!d.setor.trim()) { toast('Informe a frente de serviço / setor.'); return }
-  const mk = (o, extra) => ({ id: uid('a'), texto: '', grupo: '', cat: 'Outros', grav: o.grav || 'Média', desc: o.desc || '', acao: o.acao || '', resp: o.resp || '', prazo: o.prazo || '', status: 'Aberta', ...extra });
+  const ed = d.editId, ids = d.achIds || {}, sts = d.achStatus || {};
+  const mk = (o, extra, ant) => ({ id: ant || uid('a'), texto: '', grupo: '', cat: 'Outros', grav: o.grav || 'Média', desc: o.desc || '', acao: o.acao || '', resp: o.resp || '', prazo: o.prazo || '', status: (ant && sts[ant]) || 'Aberta', ...extra });
   let ach = []; const fotoDe = {};
-  const r = { id: uid('r'), metaId: m.id, formId: f.id, formTitulo: f.titulo, tipo: f.tipo, data: d.data, projeto: d.projeto.trim(), setor: d.setor.trim(), respSetor: d.respSetor.trim(), extra: d.extra.trim(), obs: d.obs.trim(), criado: Date.now() };
+  const r = { id: ed || uid('r'), metaId: m.id, formId: f.id, formTitulo: f.titulo, tipo: f.tipo, data: d.data, projeto: d.projeto.trim(), setor: d.setor.trim(), respSetor: d.respSetor.trim(), extra: d.extra.trim(), obs: d.obs.trim(), criado: ed ? (d.criado || Date.now()) : Date.now() };
   if (f.tipo === 'checklist') {
     const miss = f.itens.filter(i => !d.respostas[i.id]).length;
     if (miss && !await ask(`${miss} ${miss === 1 ? 'item está' : 'itens estão'} sem resposta. Salvar assim mesmo?`, 'Salvar')) return;
     r.respostas = { ...d.respostas };
-    ach = f.itens.filter(i => d.respostas[i.id] === 'NC').map(i => { const a = mk(d.ach[i.id] || {}, { itemId: i.id, texto: i.texto, grupo: i.grupo || '', cat: i.cat || f.cat || 'Outros' }); fotoDe['ach|' + i.id] = a.id; return a });
+    ach = f.itens.filter(i => d.respostas[i.id] === 'NC').map(i => { const a = mk(d.ach[i.id] || {}, { itemId: i.id, texto: i.texto, grupo: i.grupo || '', cat: i.cat || f.cat || 'Outros' }, ids['ach|' + i.id]); fotoDe['ach|' + i.id] = a.id; return a });
   } else if (f.tipo === 'relato') {
     const R = d.relato; if (!R.tipo) { toast('Escolha o tipo do relato.'); return }
     r.relato = { tipo: R.tipo, local: R.local || '', equip: R.equip || '', desc: R.desc || '', causa: R.causa || '' };
-    if ((f.problemas || []).includes(R.tipo)) { const a = mk(R, { texto: (R.desc || R.tipo).trim().slice(0, 140), grupo: R.tipo, cat: R.cat || 'Outros' }); fotoDe.rel = a.id; ach = [a] }
+    if ((f.problemas || []).includes(R.tipo)) { const a = mk(R, { texto: (R.desc || R.tipo).trim().slice(0, 140), grupo: R.tipo, cat: R.cat || 'Outros' }, ids.rel); fotoDe.rel = a.id; ach = [a] }
   } else {
     r.tema = d.tema; r.equipe = d.equipe; r.participantes = +d.participantes || 0;
-    d.desvios.forEach((x, i) => { if ((x.desc || '').trim()) { const a = mk(x, { texto: x.desc.trim().slice(0, 140), grupo: 'Desvio livre', cat: x.cat || 'Outros' }); fotoDe['dv|' + i] = a.id; ach.push(a) } });
+    d.desvios.forEach((x, i) => { if ((x.desc || '').trim()) { const a = mk(x, { texto: x.desc.trim().slice(0, 140), grupo: 'Desvio livre', cat: x.cat || 'Outros' }, x._id); fotoDe['dv|' + i] = a.id; ach.push(a) } });
   }
   r.achados = ach; if (d.assinatura) r.assinatura = d.assinatura;
-  await enfileirar('enviar', { registro: r });
-  let idx = 0; for (const [k, L] of Object.entries(d.fotos)) for (const u of L) { idx++; await enfileirar('foto', { registroId: r.id, desvioId: fotoDe[k] || '', idx, base64: u.split(',')[1] }) }
-  A.locais.push({ id: r.id, colab: A.user.id, metaId: m.id, data: r.data, formTitulo: f.titulo, setor: r.setor, achados: ach }); LS.set('locais', A.locais);
+  const pend = ed ? (await IDB.all()).find(x => x.acao === 'enviar' && x.dados.registro.id === ed) : null;
+  if (pend) { pend.dados.registro = { ...r, assinatura: r.assinatura || pend.dados.registro.assinatura }; delete pend.erro; await IDB.put(pend); A.fila = await IDB.all() }
+  else await enfileirar(ed ? 'editar' : 'enviar', { registro: r });
+  let idx = ed ? (d.fotoBase || 0) : 0, nf = 0; for (const [k, L] of Object.entries(d.fotos)) for (const u of L) { idx++; nf++; await enfileirar('foto', { registroId: r.id, desvioId: fotoDe[k] || '', idx, base64: u.split(',')[1] }) }
+  const copia = { ...r, colab: A.user.id }; delete copia.assinatura;
+  const li = A.locais.findIndex(x => x.id === r.id);
+  if (li >= 0) A.locais[li] = { ...A.locais[li], ...copia }; else if (!ed) A.locais.push(copia);
+  LS.set('locais', A.locais);
+  if (ed && A.meus?.registros) { const k = A.meus.registros.findIndex(x => x.id === r.id); if (k >= 0) { A.meus.registros[k] = { ...A.meus.registros[k], ...copia, editadoEm: 'aguardando envio' }; LS.set('meus', A.meus) } }
   LS.set('ultSetor', r.setor); LS.set('setores', [...new Set([r.setor, ...LS.get('setores', [])])].slice(0, 30));
-  A.saved = { form: f.titulo, data: r.data, n: ach.length, f: idx, meta: m.titulo, r: contagem(r.data.slice(0, 7))[m.id] || 0, p: alvo(m.id) };
+  A.saved = { form: f.titulo, data: r.data, n: ach.length, f: nf, meta: m.titulo, r: contagem(r.data.slice(0, 7))[m.id] || 0, p: alvo(m.id), editado: !!ed, id: r.id };
   A.draft = null; IDB.set('draft', null).catch(() => { }); pinta(); scrollTo(0, 0); sincronizar();
 }
 
@@ -231,8 +297,9 @@ function menu() {
 function pinta() {
   topo();
   if (!A.user) { V.innerHTML = vLogin(); $('#busca')?.addEventListener('input', e => { A.busca = e.target.value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''); const p = e.target.selectionStart; pinta(); const b = $('#busca'); b.focus(); b.setSelectionRange(p, p) }); return }
-  V.innerHTML = A.view === 'reg' ? vReg() : A.view === 'acoes' ? vAcoes() : A.view === 'avisos' ? vAvisos() : vHome();
+  V.innerHTML = A.view === 'reg' ? vReg() : A.view === 'acoes' ? vAcoes() : A.view === 'avisos' ? vAvisos() : A.view === 'meus' ? vMeus() : A.view === 'ver' ? vVer() : vHome();
   if (A.view === 'reg') montaSig();
+  if (A.view === 'ver' && navigator.onLine) carregaFotos();
 }
 function repinta() { const y = scrollY; pinta(); scrollTo(0, y) }
 document.addEventListener('click', async e => {
@@ -247,8 +314,11 @@ document.addEventListener('click', async e => {
   else if (a === 'sync') sincronizar();
   else if (a === 'relogin') { const id = A.user.id; sair(); A.loginId = id; pinta() }
   else if (a === 'descartar') { const L = (await IDB.all()).sort((x, y) => x.qid - y.qid), it = L.find(x => x.erro); if (it && await ask(`Descartar o envio com erro (${it.acao === 'foto' ? 'uma foto' : 'um registro'})?\nErro: ${it.erro}`, 'Descartar')) { await IDB.del(it.qid); A.fila = await IDB.all(); A.erroSync = ''; sincronizar() } }
-  else if (a === 'novo') { A.saved = null; const salvo = await IDB.get('draft').catch(() => null); if (salvo && salvo.colab === A.user.id && !v && (salvo.metaId) && await ask('Há um registro não terminado. Continuar de onde parou?', 'Continuar')) A.draft = salvo; else A.draft = novoDraft(v || ''); A.view = 'reg'; pinta(); scrollTo(0, 0) }
-  else if (a === 'sairReg') { A.view = 'home'; pinta(); if (A.draft?.metaId) toast('O preenchimento ficou guardado. Toque em “Novo registro” para continuar.') }
+  else if (a === 'novo') { A.saved = null; const salvo = await IDB.get('draft').catch(() => null); if (salvo && salvo.colab === A.user.id && !v && (salvo.metaId) && await ask(salvo.editId ? 'Há uma edição de registro não terminada. Continuar de onde parou?' : 'Há um registro não terminado. Continuar de onde parou?', 'Continuar')) A.draft = salvo; else A.draft = novoDraft(v || ''); A.view = 'reg'; pinta(); scrollTo(0, 0) }
+  else if (a === 'sairReg') { if (A.draft?.editId) { if (!await ask('Sair sem salvar as alterações deste registro?', 'Sair sem salvar')) return; A.regSel = A.draft.editId; A.draft = null; IDB.set('draft', null).catch(() => { }); A.view = 'ver'; pinta(); scrollTo(0, 0); return } A.view = 'home'; pinta(); if (A.draft?.metaId) toast('O preenchimento ficou guardado. Toque em “Novo registro” para continuar.') }
+  else if (a === 'meus') { A.view = 'meus'; A.saved = null; pinta(); scrollTo(0, 0) }
+  else if (a === 'verReg') { A.regSel = v; A.view = 'ver'; A.saved = null; pinta(); scrollTo(0, 0) }
+  else if (a === 'editarReg') { const r = todosMeus().find(x => x.id === v); if (!r) return; if (A.draft?.metaId && !A.draft.editId && !await ask('Há um registro novo não terminado. Ele será descartado para abrir a edição. Continuar?', 'Continuar')) return; editarReg(r) }
   else if (a === 'ans') { d.respostas[b.dataset.i] = v; salvaDraft(); repinta() }
   else if (a === 'allC') { fm(d.formId).itens.forEach(i => { if (!d.respostas[i.id]) d.respostas[i.id] = 'C' }); salvaDraft(); repinta() }
   else if (a === 'grav') { getAch(b.dataset.p).grav = v; salvaDraft(); $$(`[data-act=grav][data-p="${b.dataset.p}"]`).forEach(x => x.className = x.dataset.v === v ? 'on ' + v : '') }
