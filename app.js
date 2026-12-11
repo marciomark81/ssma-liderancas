@@ -14,12 +14,14 @@ const cred = () => ({ colab: A.user.id, token: A.user.token });
 function contagem(mes = mesAtual()) {
   const c = { ...(mes === (A.meus?.mes || mesAtual()) ? A.meus?.contagem || {} : {}) }, ids = new Set(A.meus?.ids || []);
   for (const r of A.locais) if (!ids.has(r.id) && r.data.startsWith(mes) && r.colab === A.user?.id) c[r.metaId] = (c[r.metaId] || 0) + 1;
+  for (const id of cancelados()) { const r = (A.meus?.registros || []).find(x => x.id === id); if (r && String(r.data).startsWith(mes) && c[r.metaId] > 0) c[r.metaId]-- }
   return c;
 }
 function meusDesvios() {
   const ids = new Set(A.meus?.ids || []), st = LS.get('stLocal', {});
   const loc = A.locais.filter(r => !ids.has(r.id) && r.colab === A.user?.id).flatMap(r => r.achados.map(a => ({ id: a.id, data: r.data, formulario: r.formTitulo, setor: r.setor, item: a.texto, categoria: a.cat, gravidade: a.grav, acao: a.acao, responsavel: a.resp, prazo: a.prazo, status: 'Aberta', local: true })));
-  return [...loc, ...(A.meus?.desvios || [])].map(d => st[d.id] ? { ...d, status: st[d.id] } : d).filter(d => d.status !== 'Fechada');
+  const cx = cancelados();
+  return [...loc, ...(A.meus?.desvios || []).filter(d => !cx.has(d.registroId))].map(d => st[d.id] ? { ...d, status: st[d.id] } : d).filter(d => d.status !== 'Fechada');
 }
 function situacao() {
   const s = A.meus?.situacao; if (!s) return { atrasos: [], vencidas: [] }; const c = contagem(), h = hoje();
@@ -29,7 +31,7 @@ const naoLidos = () => (A.meus?.avisos || []).filter(a => !A.lidos.includes(a.id
 
 /* ---------- servidor e fila ---------- */
 async function carregarInit() { try { const r = await api('init'); delete r.ok; A.init = r; LS.set('init', r) } catch (e) { if (!A.init) throw e } }
-async function carregarMeus() { if (!A.user) return; try { const r = await api('meus', { ...cred(), mes: mesAtual() }); r.mes = mesAtual(); A.meus = r; LS.set('meus', r); const ids = new Set(r.ids); A.locais = A.locais.filter(x => !ids.has(x.id)); LS.set('locais', A.locais); const st = LS.get('stLocal', {}); for (const d of r.desvios) if (st[d.id] && st[d.id] === d.status) delete st[d.id]; LS.set('stLocal', st) } catch (e) { if (e.sessao) sair(true) } }
+async function carregarMeus() { if (!A.user) return; try { const r = await api('meus', { ...cred(), mes: mesAtual() }); r.mes = mesAtual(); A.meus = r; LS.set('meus', r); const ids = new Set(r.ids); LS.set('cancLocal', LS.get('cancLocal', []).filter(x => ids.has(x))); A.locais = A.locais.filter(x => !ids.has(x.id)); LS.set('locais', A.locais); const st = LS.get('stLocal', {}); for (const d of r.desvios) if (st[d.id] && st[d.id] === d.status) delete st[d.id]; LS.set('stLocal', st) } catch (e) { if (e.sessao) sair(true) } }
 async function enfileirar(acao, dados) { await IDB.add({ acao, dados, colab: A.user.id, token: A.user.token, quando: Date.now() }); A.fila = await IDB.all() }
 async function sincronizar() {
   if (A.sync || !A.user || !servidorOk()) return; A.sync = true; A.erroSync = ''; pinta();
@@ -110,8 +112,9 @@ function vAvisos() {
 }
 
 /* ---------- meus registros ---------- */
+const cancelados = () => new Set(LS.get('cancLocal', []));
 function todosMeus() {
-  const srv = (A.meus?.registros || []), ids = new Set(srv.map(r => r.id)), ok = new Set(A.meus?.ids || []);
+  const cx = cancelados(), srv = (A.meus?.registros || []).filter(r => !cx.has(r.id)), ids = new Set(srv.map(r => r.id)), ok = new Set(A.meus?.ids || []);
   const loc = A.locais.filter(r => r.colab === A.user?.id && !ids.has(r.id) && !ok.has(r.id) && r.formId).map(r => ({ ...r, local: true }));
   return [...loc, ...srv].sort((a, b) => String(b.data).localeCompare(String(a.data)) || (b.criado || 0) - (a.criado || 0));
 }
@@ -126,7 +129,7 @@ function vMeus() {
   for (const r of L) { const m = String(r.data).slice(0, 7); if (!g.has(m)) g.set(m, []); g.get(m).push(r) }
   const dias = diasEdicao();
   return barraStatus() + `<div class="form"><button class="btn s" data-act="ir" data-v="home">‹ Início</button><h2 style="font-size:34px;margin:12px 0 4px">Meus registros</h2>
-   <p style="color:var(--mut);margin:0 0 12px">Tudo o que você enviou nos últimos 3 meses. Toque para ver os detalhes${dias > 0 ? ` ou corrigir (até ${dias} dias depois do envio)` : ''}.</p>
+   <p style="color:var(--mut);margin:0 0 12px">Tudo o que você enviou nos últimos 3 meses. Toque para ver os detalhes${dias > 0 ? `, corrigir ou cancelar (até ${dias} dias depois do envio)` : ''}.</p>
    ${[...g].map(([m, rs]) => `<div class="gh">${MESES_L[+m.slice(5) - 1]} de ${m.slice(0, 4)} · ${rs.length}</div>` + rs.map(r => { const nc = (r.achados || []).length, ab = (r.achados || []).filter(a => a.status !== 'Fechada').length;
      return `<button class="meta" data-act="verReg" data-v="${esc(r.id)}"><span><b style="font-family:inherit;font-size:16px;white-space:normal">${esc(r.formTitulo || 'Registro')}</b><br><small style="color:var(--mut)">${fData(r.data)} · ${esc(r.setor || 'sem setor')}</small></span>
        <span style="text-align:right;font-size:13px">${r.local ? '<span class="chip Média">aguardando envio</span>' : ''}${r.editadoEm ? '<span class="chip">editado</span>' : ''}${nc ? `<span class="chip ${ab ? 'Alta' : 'ok'}">${nc} desvio${nc > 1 ? 's' : ''}</span>` : '<span class="chip ok">sem desvios</span>'}</span></button>` }).join('')).join('') || '<p class="empty">Nenhum registro enviado nos últimos 3 meses.</p>'}</div>`;
@@ -144,7 +147,7 @@ function vVer() {
   const F = r.fotos || [], pode = podeEditar(r);
   return barraStatus() + `<div class="form"><button class="btn s" data-act="meus">‹ Meus registros</button><h2 style="font-size:32px;margin:12px 0 4px">${esc(r.formTitulo || f?.titulo || 'Registro')}</h2>
    <p style="color:var(--mut);margin:0 0 10px">${esc(m?.titulo || '')} · ${fData(r.data)} · ${esc(r.setor || 'sem setor')}${r.respSetor ? ' · resp. ' + esc(r.respSetor) : ''}<br>${r.local ? '<b>Aguardando envio</b> (guardado no celular)' : 'Enviado em ' + fData(r.enviadoEm) + ' ' + String(r.enviadoEm || '').slice(11, 16)}${r.editadoEm ? ' · editado ' + (/^\d/.test(r.editadoEm) ? 'em ' + fData(r.editadoEm) + ' ' + String(r.editadoEm).slice(11, 16) : '(' + esc(r.editadoEm) + ')') : ''}</p>
-   ${pode ? `<button class="btn p" data-act="editarReg" data-v="${esc(r.id)}" style="margin-bottom:12px">Editar este registro</button>` : `<div class="note">O prazo para editar este registro terminou. Para corrigir, fale com a coordenação de SSMA.</div>`}
+   ${pode ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn p" data-act="editarReg" data-v="${esc(r.id)}">Editar este registro</button><button class="btn d" data-act="cancelarReg" data-v="${esc(r.id)}">Cancelar envio</button></div>` : `<div class="note">O prazo para editar ou cancelar este registro terminou. Para corrigir, fale com a coordenação de SSMA.</div>`}
    ${corpo}${r.obs ? `<div class="q"><b>Observações:</b> ${esc(r.obs)}</div>` : ''}
    ${F.length ? `<div class="gh">Fotos enviadas (${F.length})</div><div class="fotos" id="minhasFotos">${F.map(x => `<div class="ph" data-f="${esc(x.fileId)}" title="${esc(x.arquivo)}"></div>`).join('')}</div><p style="font-size:12px;color:var(--mut)">${navigator.onLine ? '' : 'As fotos aparecem quando houver internet.'}</p>` : ''}</div>`;
 }
@@ -154,6 +157,19 @@ async function carregaFotos() {
     const id = el.dataset.f;
     try { if (!_fotos[id]) { const j = await api('minha_foto', { ...cred(), fileId: id }); _fotos[id] = 'data:image/jpeg;base64,' + j.base64 } if (el.isConnected) el.innerHTML = `<img src="${_fotos[id]}" alt="">` } catch (e) { if (el.isConnected) el.textContent = '—' }
   }
+}
+function cancelarReg(r) {
+  modal('Cancelar envio', `<p>O registro <b>${esc(r.formTitulo)}</b> de ${fData(r.data)} (${esc(r.setor || 'sem setor')}) será retirado: deixa de contar na meta e os desvios dele saem do plano de ação. A coordenação de SSMA é avisada.</p><label class="f">Motivo (opcional)<textarea id="motCanc" placeholder="Ex.: preenchido no formulário errado"></textarea></label><div style="display:flex;gap:10px;justify-content:end;flex-wrap:wrap;margin-top:12px"><button class="btn" data-x>Voltar</button><button class="btn d" id="okCanc">Cancelar envio</button></div>`, b => {
+    $('#okCanc', b).onclick = async () => {
+      const motivo = $('#motCanc', b).value.trim(); closeM();
+      const fila = await IDB.all(), pend = fila.find(x => x.acao === 'enviar' && x.dados.registro.id === r.id);
+      for (const it of fila) if ((it.dados.registro && it.dados.registro.id === r.id) || it.dados.registroId === r.id) await IDB.del(it.qid);
+      if (!pend) { await enfileirar('cancelar', { registroId: r.id, motivo }); LS.set('cancLocal', [...new Set([...LS.get('cancLocal', []), r.id])]) }
+      A.locais = A.locais.filter(x => x.id !== r.id); LS.set('locais', A.locais);
+      A.fila = await IDB.all(); A.view = 'meus'; pinta(); scrollTo(0, 0);
+      toast(pend ? 'Registro cancelado antes de ser enviado.' : 'Envio cancelado.'); sincronizar();
+    };
+  });
 }
 async function editarReg(r) {
   const d = novoDraft(r.metaId);
@@ -318,6 +334,7 @@ document.addEventListener('click', async e => {
   else if (a === 'sairReg') { if (A.draft?.editId) { if (!await ask('Sair sem salvar as alterações deste registro?', 'Sair sem salvar')) return; A.regSel = A.draft.editId; A.draft = null; IDB.set('draft', null).catch(() => { }); A.view = 'ver'; pinta(); scrollTo(0, 0); return } A.view = 'home'; pinta(); if (A.draft?.metaId) toast('O preenchimento ficou guardado. Toque em “Novo registro” para continuar.') }
   else if (a === 'meus') { A.view = 'meus'; A.saved = null; pinta(); scrollTo(0, 0) }
   else if (a === 'verReg') { A.regSel = v; A.view = 'ver'; A.saved = null; pinta(); scrollTo(0, 0) }
+  else if (a === 'cancelarReg') { const r = todosMeus().find(x => x.id === v); if (r) cancelarReg(r) }
   else if (a === 'editarReg') { const r = todosMeus().find(x => x.id === v); if (!r) return; if (A.draft?.metaId && !A.draft.editId && !await ask('Há um registro novo não terminado. Ele será descartado para abrir a edição. Continuar?', 'Continuar')) return; editarReg(r) }
   else if (a === 'ans') { d.respostas[b.dataset.i] = v; salvaDraft(); repinta() }
   else if (a === 'allC') { fm(d.formId).itens.forEach(i => { if (!d.respostas[i.id]) d.respostas[i.id] = 'C' }); salvaDraft(); repinta() }
